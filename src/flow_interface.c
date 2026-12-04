@@ -155,6 +155,19 @@ void flow_set_pointers(){
 
 }
 
+/* refresh the translated coordinates IN PLACE from the solver's (moved) xgeom:
+ * tioga keeps a pointer to xgeom_translated, so the buffer must not be reallocated */
+void flow_update_coords(){
+  flow_solver_t *f = d->flow;
+  int i,j;
+  if(f->xgeom_translated == NULL) return;
+  for(i=0;i<f->nnode;++i){
+    for(j=0;j<3;j++){
+      f->xgeom_translated[3*i+j] = f->xgeom[3*i+j] + f->translation[j];
+    }
+  }
+}
+
 void flow_output_solution(int t){
   double t1,t2;
   t1 = MPI_Wtime();

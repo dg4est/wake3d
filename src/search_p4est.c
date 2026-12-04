@@ -35,7 +35,11 @@ void setup_p4est_maps(double *xsearch,int *numpts){
   for(i = 0; i < d->num_procs; ++i) num_bb += counts[i];
 
   /* if no bounding boxes then return */
-  if(num_bb == 0) return;
+  if(num_bb == 0) {
+    my_free(counts);
+    my_free(displacements);
+    return;
+  }
 
   /* stretch counts by 3 for sending bounding box coordinates */
   for(i = 0;i < d->num_procs; ++i) counts[i] *= 3;

@@ -231,6 +231,8 @@ void tioga_set_p4est();
 
 void driver_time_step_nearbody_move();
 void spin_test();
+void driver_nearbody_reconnect();
+void flow_update_coords();
 void check_input_file();
 
 #endif /* driver_h */

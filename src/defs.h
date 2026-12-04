@@ -272,6 +272,7 @@ typedef struct driver {
 
   int spin_test;
   int increase_ncyc_flag;
+  int mesh_motion;            /**< 1: near-body mesh moves inside the flow solver; refresh coords + overset connectivity every step */
 
 } driver_t;
 

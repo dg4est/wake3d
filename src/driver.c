@@ -71,10 +71,12 @@ void driver_go(){
         /* gather, regrid, and reconnect meshes */
         /* ==================================== */
         if (i%d->regrid_interval == 0) {
-            driver_igbp_regrid(1); //efficient mode
+            driver_igbp_regrid(1); //efficient mode (also refreshes coords + connectivity)
             // flow_regrid();
             // driver_obc_regrid();
             // driver_igbp_regrid(0);
+        } else if (d->mesh_motion) {
+            driver_nearbody_reconnect(); //near-body mesh moved: redo overset connectivity
         }
         MPI_Barrier(d->mpicomm);
         t2 = MPI_Wtime();
@@ -109,6 +111,8 @@ void spin_test(){
         /* gather, regrid, and reconnect meshes */
         if(i%d->regrid_interval == 0){
            driver_igbp_regrid(1);
+        } else if (d->mesh_motion) {
+           driver_nearbody_reconnect();
         }
     }
     flow_output_solution(ind);
@@ -226,6 +230,21 @@ void driver_time_step(){
     increase_ncyc_h += increase_ncyc;
 }
 
+/* near-body mesh was moved by the flow solver during the time step:
+ * refresh the coordinates tioga sees and redo preprocess + connectivity */
+void driver_nearbody_reconnect(){
+    MPI_Barrier(d->mpicomm);
+    double t1 = MPI_Wtime();
+        flow_update_coords();
+        tioga_register_and_connect(0);
+        MPI_Barrier(d->mpicomm);
+    double t2 = MPI_Wtime();
+
+    if (d->rank_master_flag) {
+        printf(" [wake3d] MESH MOTION OVERSET: %f (sec)\n",t2-t1);
+    }
+}
+
 void driver_obc_regrid(){
     MPI_Barrier(d->mpicomm);
     double t1 = MPI_Wtime();    /* gather obc */
@@ -291,6 +310,7 @@ void display_optional_inputs(){
         printf(" plot_interval: %d\n",d->plot_interval);
         printf(" number_time_steps: %d\n",d->number_time_steps);
         printf(" ncyc: %d\n",d->ncyc);
+        printf(" mesh_motion: %d\n",d->mesh_motion);
         printf(" variable_ncyc_flag: %d\n",d->increase_ncyc_flag);
 	printf(" overset_verbose_flag: %d\n",d->overset_verbose);
         printf("+==========================================+\n");
@@ -405,6 +425,7 @@ void read_input_file(int argc, char **argv){
     d->increase_ncyc_flag = 0;
     d->overset_verbose = 0;
     d->spin_test = 0;
+    d->mesh_motion = 0;
 
     /* non-mandatory inputs */
     find_keyword_integer(filename, "regrid_interval:",  &d->regrid_interval,  0);
@@ -415,6 +436,8 @@ void read_input_file(int argc, char **argv){
     find_keyword_integer(filename, "off_body_group:",   &d->off_body_group,   0);
     find_keyword_integer(filename, "ncyc:",             &d->ncyc,             0);
     find_keyword_integer(filename, "spin_test:",        &d->spin_test,        0);
+    find_keyword_integer(filename, "mesh_motion:",      &d->mesh_motion,      0);
+    if(d->spin_test) d->mesh_motion = 1; /* spin test rotates the near-body mesh */
     find_keyword_integer(filename, "variable_ncyc_flag:",&d->increase_ncyc_flag,0);
     read_input_file_verbose_flags();
 
