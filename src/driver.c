@@ -23,6 +23,7 @@ void driver_go(){
     double a,b;
     int i,ind;
     double t1,t2;
+    double ts,te;
 
     ind = d->restart_counter;
     if(d->rank_master_flag){LINEBREAK};
@@ -38,6 +39,7 @@ void driver_go(){
     if(d->rank_master_flag) {LINEBREAKSET; fflush(stdout);}
 
     /* perform time steps */
+    ts = MPI_Wtime();
     for (i = 1; i <= d->number_time_steps; ++ind,++i) {
         t1 = MPI_Wtime();
         if (d->rank_master_flag) {
@@ -83,6 +85,12 @@ void driver_go(){
         if(d->rank_master_flag){LINEBREAK};
         if(d->rank_master_flag){printf(" Step: %d, cpu time (sec): %f\n",i,t2-t1);}
         if(d->rank_master_flag){LINEBREAKSET};
+    }
+    te = MPI_Wtime(); /* every step ends with a barrier, so this is the global time */
+    if(d->rank_master_flag){
+        printf(" [wake3d] Time-stepping runtime (%d steps): %f sec (%f hrs)\n",
+               d->number_time_steps,te-ts,(te-ts)/3600.);
+        fflush(stdout);
     }
     flow_output_solution(ind);
 
