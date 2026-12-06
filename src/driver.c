@@ -277,6 +277,12 @@ void driver_obc_regrid(){
 }
 
 void driver_igbp_regrid(int efficient){
+    /* the near-body outer boundary surfaces in place of the points */
+    if (d->regrid_surface) {
+        driver_surface_regrid();
+        return;
+    }
+
     /* ======================================================================= */
     /* Non-efficient gather is needed to initialize a tree structure in dg4est */
     /* Use non-efficient on first igbp call and efficient on later ones        */
@@ -320,6 +326,7 @@ void display_optional_inputs(){
         printf(" number_time_steps: %d\n",d->number_time_steps);
         printf(" ncyc: %d\n",d->ncyc);
         printf(" mesh_motion: %d\n",d->mesh_motion);
+        printf(" regrid_surface: %d\n",d->regrid_surface);
         printf(" variable_ncyc_flag: %d\n",d->increase_ncyc_flag);
 	printf(" overset_verbose_flag: %d\n",d->overset_verbose);
         printf("+==========================================+\n");
@@ -443,6 +450,7 @@ void read_input_file(int argc, char **argv){
     d->overset_verbose = 0;
     d->spin_test = 0;
     d->mesh_motion = 0;
+    d->regrid_surface = 0;
 
     /* non-mandatory inputs */
     find_keyword_integer(filename, "regrid_interval:",  &d->regrid_interval,  0);
@@ -454,6 +462,7 @@ void read_input_file(int argc, char **argv){
     find_keyword_integer(filename, "ncyc:",             &d->ncyc,             0);
     find_keyword_integer(filename, "spin_test:",        &d->spin_test,        0);
     find_keyword_integer(filename, "mesh_motion:",      &d->mesh_motion,      0);
+    find_keyword_integer(filename, "regrid_surface:",   &d->regrid_surface,   0);
     if(d->spin_test) d->mesh_motion = 1; /* spin test rotates the near-body mesh */
     find_keyword_integer(filename, "variable_ncyc_flag:",&d->increase_ncyc_flag,0);
     read_input_file_verbose_flags();
@@ -647,6 +656,9 @@ void driver_initialize(int argc, char **argv){
 
     /* this gets the pointers for igbp points */
     flow_get_igbp_data();
+
+    /* regrid_surface needs TIOGA coupling meshes and an off-body solver that uses them */
+    surface_regrid_check();
 
     /* if not a restart and atm mode then use set resolution to initialize flow */
     if(!d->restart_counter && d->atm_mode_flag){

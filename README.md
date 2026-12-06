@@ -89,3 +89,30 @@ python3 example/overset2d/setup_case.py cylinder run_cyl --dg4est <dg4est source
     --dg4est-lib <dir of libdg4est2d.so> --tioga-lib <dir of libtioga.so> -p 2
 cd run_cyl && mpiexec -n 4 <wake3d.mpi> input.wake3d
 ```
+
+## Off-body refinement around the near-body surfaces
+
+By default the off-body solver refines its grid around the inter-grid boundary
+points of the near-body grids, which wake3d gathers from the solvers. With
+
+```
+regrid_surface: 1
+```
+
+in `input.wake3d` it refines around the near-body outer (overset) boundary
+surfaces instead, in 2D and 3D:
+
+* Each near-body rank extracts the faces of its partition whose nodes are all
+  outer boundary nodes (segments in 2D), with a spacing `h` per node: the mean
+  length of its face edges. They are registered with TIOGA as a coupling mesh.
+* The off-body solver (dg4est, through `driver_interface_surface_regrid`) asks,
+  once per refinement pass, for the distance from its cell centers to the
+  surface and the spacing there: a TIOGA nearest-projection mapping, collective
+  over all ranks. A cell within `regrid_point_scale * h` of the surface is refined
+  to `max_amr_level`, one within `regrid_point_scale * regrid_point_scale_cf * h`
+  to `max_amr_level - 1`; passes repeat until no cell is refined, and the cells of
+  these bands are not coarsened. dg4est needs `regrid_points: 1`.
+
+It needs a TIOGA with coupling meshes (`tioga_register_coupling_mesh_`) and an
+off-body solver with `driver_interface_surface_regrid`; wake3d stops at startup
+otherwise.

@@ -83,6 +83,8 @@ typedef struct flow_solver {
   void (*regrid)(void);
   void (*get_igbp_data)(int *, int **, double **);
   void (*igbp_regrid)(int,double*,double*,double*,double*);
+  /** optional (off-body solver): regrid around the driver's surface; query(n, x, dist, h) */
+  void (*surface_regrid)(void (*query)(int*,double*,double*,double*));
   void (*real2ghost)(void);
   void (*iblank_check)(void);
   void (*point_inclusion)(int *npoint, double *x, int *cell_id);
@@ -151,6 +153,12 @@ typedef struct tioga {
   /** tioga mandatory function pointers */
   void (*init)(MPI_Comm); /**< initializes tioga and sets mpi communicator */
   void (*init_dim)(MPI_Comm,int*); /**< initializes tioga for 2D or 3D meshes (tioga_init_dim_) */
+
+  /* optional: coupling meshes and mappings (regrid_surface) */
+  void (*register_coupling_mesh)(int*,int*,int*,double*,int*,...);
+  void (*define_mapping)(int*,int*,int*,int*,int*);
+  void (*compute_mappings)(void);
+  void (*map_data)(int*,double*,double*,int*,char*);
   void (*registergrid_data)(int*,int*,double*,int*,int*,int*,int*,int*,int*,...); /**< sends the body tag, nodes, and connectivities to tioga */
   void (*register_composite_body)(int *compid,int *bodyids,int *nbodies,double *searchTol);
   void (*preprocess_grids)(void); /**< performs precossing steps in tioga */
@@ -289,6 +297,7 @@ typedef struct driver {
   int spin_test;
   int increase_ncyc_flag;
   int mesh_motion;            /**< 1: near-body mesh moves inside the flow solver; refresh coords + overset connectivity every step */
+  int regrid_surface;         /**< 1: the off-body solver regrids around the near-body outer boundary surfaces */
 
 } driver_t;
 
