@@ -11,6 +11,7 @@ set(WAKE_SRC
     driver.c
     alloc.c
     search_p4est.c
+    surface_regrid.c
 )
 
 # Build shared library

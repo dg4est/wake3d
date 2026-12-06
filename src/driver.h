@@ -233,6 +233,12 @@ void driver_time_step_nearbody_move();
 void spin_test();
 void driver_nearbody_reconnect();
 void flow_update_coords();
+void flow_check_dimension();
+void flow_surface_regrid(void (*query)(int*,double*,double*,double*));
+void driver_surface_regrid();
+void surface_regrid_check();
+void flow_set_pointers_mesh();
+void flow_translate_coords();
 void check_input_file();
 
 #endif /* driver_h */
