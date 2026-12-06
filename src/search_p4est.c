@@ -23,6 +23,7 @@ void setup_p4est_maps(double *xsearch,int *numpts){
 
   int npts = *numpts;
   int near_body = (d->p4est_group_flag) ? 0:1;
+  const int dim = d->dim; /* coordinates per point and box corner */
 
   /* check if you are near body and contain points */
   int bb_flag = (near_body && npts > 0) ? 1:0;
@@ -41,8 +42,8 @@ void setup_p4est_maps(double *xsearch,int *numpts){
     return;
   }
 
-  /* stretch counts by 3 for sending bounding box coordinates */
-  for(i = 0;i < d->num_procs; ++i) counts[i] *= 3;
+  /* stretch counts by dim for sending bounding box coordinates */
+  for(i = 0;i < d->num_procs; ++i) counts[i] *= dim;
 
   /* find the displacements when stacked for allgatherv later */
   displacements[0] = 0;
@@ -51,8 +52,8 @@ void setup_p4est_maps(double *xsearch,int *numpts){
   }
 
   /* find bounding box coordinates */
-  bb_xlo = my_alloc(double,3*num_bb);
-  bb_xhi = my_alloc(double,3*num_bb);
+  bb_xlo = my_alloc(double,dim*num_bb);
+  bb_xhi = my_alloc(double,dim*num_bb);
   double bb_xlo_loc[3];
   double bb_xhi_loc[3];
 
@@ -60,24 +61,24 @@ void setup_p4est_maps(double *xsearch,int *numpts){
     double xlo[3];
     double xhi[3];
 
-    for(j = 0; j < 3; ++j) xlo[j] = xsearch[j];
-    for(j = 0; j < 3; ++j) xhi[j] = xsearch[j];
+    for(j = 0; j < dim; ++j) xlo[j] = xsearch[j];
+    for(j = 0; j < dim; ++j) xhi[j] = xsearch[j];
 
     for(i = 0; i < npts; ++i){
-      for(j = 0; j < 3; ++j){
-        if(xsearch[3*i+j] < xlo[j]) xlo[j] = xsearch[3*i+j];
-        if(xsearch[3*i+j] > xhi[j]) xhi[j] = xsearch[3*i+j];
+      for(j = 0; j < dim; ++j){
+        if(xsearch[dim*i+j] < xlo[j]) xlo[j] = xsearch[dim*i+j];
+        if(xsearch[dim*i+j] > xhi[j]) xhi[j] = xsearch[dim*i+j];
       }
     }
 
-    for(j = 0; j < 3; ++j) bb_xlo_loc[j] = xlo[j];
-    for(j = 0; j < 3; ++j) bb_xhi_loc[j] = xhi[j];
+    for(j = 0; j < dim; ++j) bb_xlo_loc[j] = xlo[j];
+    for(j = 0; j < dim; ++j) bb_xhi_loc[j] = xhi[j];
   }
 
   /* all processors will have all of the bounding boxes */
   /* would it be more efficient for all near-body procs to gather and then scatter to off-body procs? */
-  MPI_Allgatherv(bb_xlo_loc, 3*bb_flag, MPI_DOUBLE, bb_xlo, counts, displacements, MPI_DOUBLE, d->mpicomm);
-  MPI_Allgatherv(bb_xhi_loc, 3*bb_flag, MPI_DOUBLE, bb_xhi, counts, displacements, MPI_DOUBLE, d->mpicomm);
+  MPI_Allgatherv(bb_xlo_loc, dim*bb_flag, MPI_DOUBLE, bb_xlo, counts, displacements, MPI_DOUBLE, d->mpicomm);
+  MPI_Allgatherv(bb_xhi_loc, dim*bb_flag, MPI_DOUBLE, bb_xhi, counts, displacements, MPI_DOUBLE, d->mpicomm);
 
   /* identify which bounding boxes intersect with p4est, bb_flags = 0 if no intersection and 1 if there is an intersection */
   bb_flags = my_alloc(int,num_bb);
@@ -128,6 +129,7 @@ void search_p4est(double *xsearch,int *process_id,int *cell_id,int *numpts){
     int i,j;
 
     int near_body = (d->p4est_group_flag) ? 0:1;
+    const int dim = d->dim; /* coordinates per point */
 
     /* initialize the cell id's and process id's */
     int npts = *numpts;
@@ -182,12 +184,12 @@ void search_p4est(double *xsearch,int *process_id,int *cell_id,int *numpts){
     for(i = 1; i < nrecv; i++) displacements[i] = num_nb_pts[i-1] + displacements[i-1];
 
     /* store all near-body points on the off-body */
-    int  num_total_nb_pts = (total_nb_pts > 0) ? (3*total_nb_pts):1;
+    int  num_total_nb_pts = (total_nb_pts > 0) ? (dim*total_nb_pts):1;
     nb_pts = my_alloc(double,num_total_nb_pts);
 
     tag = 1; irnum = 0;
-    for(i=0;i<nrecv;i++) MPI_Irecv(&nb_pts[3*displacements[i]],3*num_nb_pts[i],MPI_DOUBLE,recvmap[i],tag,d->mpicomm,&request[irnum++]);
-    for(i=0;i<nsend;i++) MPI_Isend(xsearch,                    3*npts,         MPI_DOUBLE,sendmap[i],tag,d->mpicomm,&request[irnum++]);
+    for(i=0;i<nrecv;i++) MPI_Irecv(&nb_pts[dim*displacements[i]],dim*num_nb_pts[i],MPI_DOUBLE,recvmap[i],tag,d->mpicomm,&request[irnum++]);
+    for(i=0;i<nsend;i++) MPI_Isend(xsearch,                      dim*npts,         MPI_DOUBLE,sendmap[i],tag,d->mpicomm,&request[irnum++]);
     MPI_Waitall(irnum,request,status);
 
     /* search if any of the pts are in the octree on this processor */

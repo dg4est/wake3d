@@ -65,6 +65,16 @@ typedef struct flow_solver {
   void (*set_pointers)(double**,double**,int**,int**,int**,int**,int**,int**,int**,int**,void**,void**,void**,
                         void(**create_donor_frac)(int*, double*, int*, int*, double*, double*, int*),void**);
   void (*get_data)(int*,int*,int*,int*,int*,int*,int*,int*);
+
+  /* mesh interface for any dimension, used in place of get_data and set_pointers
+   * when the solver provides all three (required in 2D):
+   *   get_mesh(body_tag, dim, nnode, nwbc, nobc, ncell_types)
+   *   get_cells(k, nv, ncell, conn)   cell block k = 1..ncell_types
+   *   get_pointers(soln, xgeom, iblank, iwbcnode, iobcnode, iblank_cell, 5 callbacks) */
+  void (*get_mesh)(int*,int*,int*,int*,int*,int*);
+  void (*get_cells)(int*,int*,int*,int**);
+  void (*get_pointers)(double**,double**,int**,int**,int**,int**,void**,void**,void**,
+                       void(**create_donor_frac)(int*, double*, int*, int*, double*, double*, int*),void**);
   void (*output_solution)(int *t);
 
   /* these routines are not required and are initialized with null
@@ -81,7 +91,7 @@ typedef struct flow_solver {
   void (*basis_and_derivative)(int *pdegree,int *numpnts,double *xi,double *phi, double *dphidxi);
   void (*extract_points)(int *npts,double *pts,int *nvar,char **var_names,double **extract_data);
 
-  /* pointers to data inside flow solvers */
+  /* pointers to data inside flow solvers (xgeom: dim coordinates per node) */
   double* soln;
   double* xgeom;
   int* iblank;
@@ -91,6 +101,8 @@ typedef struct flow_solver {
   int* ndc5;
   int* ndc6;
   int* ndc8;
+  int* ndc_tri;   /**< 2D: triangle nodes, 3 per triangle, counterclockwise */
+  int* ndc_quad;  /**< 2D: quadrilateral nodes, 4 per quadrilateral, counterclockwise */
   int* iblank_cell;
   double translation[3];
   double *xgeom_translated;
@@ -114,6 +126,8 @@ typedef struct flow_solver {
   int nprism;
   int npyramid;
   int nhex;
+  int ntri;       /**< 2D: number of triangles */
+  int nquad;      /**< 2D: number of quadrilaterals */
   int body_tag;
 
   int ncell_types;
@@ -136,6 +150,7 @@ typedef struct tioga {
 
   /** tioga mandatory function pointers */
   void (*init)(MPI_Comm); /**< initializes tioga and sets mpi communicator */
+  void (*init_dim)(MPI_Comm,int*); /**< initializes tioga for 2D or 3D meshes (tioga_init_dim_) */
   void (*registergrid_data)(int*,int*,double*,int*,int*,int*,int*,int*,int*,...); /**< sends the body tag, nodes, and connectivities to tioga */
   void (*register_composite_body)(int *compid,int *bodyids,int *nbodies,double *searchTol);
   void (*preprocess_grids)(void); /**< performs precossing steps in tioga */
@@ -204,6 +219,7 @@ typedef struct driver {
   time_t input_file_mod_time; /** input file modification time */
 
   /** input file variables */
+  int dim;                    /**< space dimension of all meshes: 2 or 3 (input "dimension:", default 3) */
   int number_groups;          /**< total number of groups */
   int number_solver_so_files; /**< total number of solvers */
   int regrid_interval;        /**< interval between time steps to perform a regrid */
@@ -259,7 +275,7 @@ typedef struct driver {
   int atm_compressed;
   int atm_nhex;
 
-  /** number of field variables this is equal to 5 and is hard coded in many places */
+  /** number of field variables: dim+2 unless set by "number_fields:" */
   int nfield;                 /** the number of field variables */
 
   int *recvmap;

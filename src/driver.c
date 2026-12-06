@@ -314,6 +314,7 @@ void display_optional_inputs(){
         printf("+==========================================+\n");
         printf(" WAKE3D Optional Inputs:                    \n");
         printf(" ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾                     \n");
+        printf(" dimension: %d\n",d->dim);
         printf(" regrid_interval: %d\n",d->regrid_interval);
         printf(" plot_interval: %d\n",d->plot_interval);
         printf(" number_time_steps: %d\n",d->number_time_steps);
@@ -417,6 +418,14 @@ void read_input_file(int argc, char **argv){
                "\033[0m\n",d->number_solver_so_files);
     }
 
+    /* space dimension of all meshes (2 or 3) */
+    d->dim = 3;
+    find_keyword_integer(filename, "dimension:", &d->dim, 0);
+    if (d->dim != 2 && d->dim != 3) {
+        if (d->rank == 0) printf("\033[1;31m[wake3d] ERROR dimension must be 2 or 3: %d\033[0m\n",d->dim);
+        MPI_Abort(MPI_COMM_WORLD,1);
+    }
+
     /* these are defaults for non-mandatory inputs */
     d->regrid_interval = 10000000;
     d->plot_interval = 10000000;
@@ -506,6 +515,10 @@ void read_input_file(int argc, char **argv){
 
     d->visit->visit_flag = (err) ? 0:1;
     if(err && d->rank == 0) printf("[wake3d] Warning: visit shared library not found\n");
+    if(d->visit->visit_flag && d->dim == 2){
+        if(d->rank == 0) printf("[wake3d] Warning: visit extraction is 3D only; turned off in 2D\n");
+        d->visit->visit_flag = 0;
+    }
 
     /* write out optional inputs to screen */
     display_optional_inputs();
@@ -583,8 +596,16 @@ void driver_initialize(int argc, char **argv){
     /* initialize flow solver mpi */
     flow_initialize_group_mpi(d->group_comm);
 
-    /* initialize tioga mpi */
-    d->tioga->init(d->mpicomm);
+    /* initialize tioga mpi (2D meshes: tioga_init_dim_) */
+    if (d->dim == 3) {
+        d->tioga->init(d->mpicomm);
+    } else {
+        if (d->tioga->init_dim == NULL) {
+            if(d->rank_master_flag) printf("\033[1;31m[wake3d] ERROR dimension 2 needs a tioga with tioga_init_dim_\033[0m\n");
+            MPI_Abort(d->mpicomm,1);
+        }
+        d->tioga->init_dim(d->mpicomm,&d->dim);
+    }
     d->tioga->setverbose(&d->overset_verbose);
 
     /* TODO: Implement into input file */
@@ -605,6 +626,9 @@ void driver_initialize(int argc, char **argv){
 
     /* initialize flow solver */
     d->flow->initialize();
+
+    /* the solver must work in the input dimension */
+    flow_check_dimension();
 
     /* get pointers from flow solver */
     flow_set_pointers();
@@ -726,7 +750,8 @@ void create_groups(){
 void initialize_variables(){
     flow_solver_t *f = d->flow;
 
-    d->nfield = 5;
+    d->nfield = d->dim + 2;
+    find_keyword_integer(d->input_file, "number_fields:", &d->nfield, 0);
 
     f->group_handle = NULL;
     f->soln = NULL;
@@ -757,6 +782,10 @@ void initialize_variables(){
     f->kstride5 = 5;
     f->kstride6 = 6;
     f->kstride8 = 8;
+    f->ndc_tri = NULL;
+    f->ndc_quad = NULL;
+    f->ntri = 0;
+    f->nquad = 0;
 
     f->body_tag = 0;
     d->global_body_tag = 0;
@@ -792,6 +821,10 @@ void set_flags(){
     d->atm_compressed = 0;
     d->atm_group_flag = (d->atm_group == d->group) ? 1:0;
     MPI_Allreduce(&d->atm_group_flag,&d->atm_mode_flag,1,MPI_INT,MPI_MAX,d->mpicomm);
+    if (d->atm_mode_flag && d->dim == 2) {
+        if(d->rank_master_flag) printf("\033[1;31m[wake3d] ERROR atm_group is 3D only\033[0m\n");
+        MPI_Abort(d->mpicomm,1);
+    }
 
     d->off_body_group_flag = (d->off_body_group == d->group) ? 1:0;
     MPI_Allreduce(&d->off_body_group_flag,&d->off_body_mode_flag,1,MPI_INT,MPI_MAX,d->mpicomm);
@@ -857,10 +890,11 @@ void driver_gather_igbp(){
     igbp->z = my_alloc(double,igbp->n);
     igbp->dx = my_alloc(double,igbp->n);
 
+    const int dim = d->dim;
     for (i = 0; i < igbp->n_lcl; i++) {
-        x[i] = d->flow->xgeom_translated[3*(igbp->index[i]-1)];
-        y[i] = d->flow->xgeom_translated[3*(igbp->index[i]-1)+1];
-        z[i] = d->flow->xgeom_translated[3*(igbp->index[i]-1)+2];
+        x[i] = d->flow->xgeom_translated[dim*(igbp->index[i]-1)];
+        y[i] = d->flow->xgeom_translated[dim*(igbp->index[i]-1)+1];
+        z[i] = (dim == 3) ? d->flow->xgeom_translated[3*(igbp->index[i]-1)+2]:0.0;
         dx[i] = igbp->dx_lcl[i];
     }
 
@@ -950,10 +984,11 @@ void driver_gather_igbp_efficient(){
     igbp->dx = my_alloc(double,igbp->n);
 
     if(nsend){
+        const int dim = d->dim;
         for(i = 0; i < igbp->n_lcl; i++){
-            igbp->x[i] = d->flow->xgeom_translated[3*(igbp->index[i]-1)+0];
-            igbp->y[i] = d->flow->xgeom_translated[3*(igbp->index[i]-1)+1];
-            igbp->z[i] = d->flow->xgeom_translated[3*(igbp->index[i]-1)+2];
+            igbp->x[i] = d->flow->xgeom_translated[dim*(igbp->index[i]-1)+0];
+            igbp->y[i] = d->flow->xgeom_translated[dim*(igbp->index[i]-1)+1];
+            igbp->z[i] = (dim == 3) ? d->flow->xgeom_translated[3*(igbp->index[i]-1)+2]:0.0;
             igbp->dx[i] = igbp->dx_lcl[i];
         }
     }
@@ -1027,10 +1062,11 @@ void driver_gather_obc(){
     obc->z  = my_alloc(double,obc->nobc);
     obc->dx = my_alloc(double,obc->nobc);
 
+    const int dim = d->dim;
     for (i = 0; i < nobc; i++) {
-        x[i] = f->xgeom_translated[3*(f->iobcnode[i]-1)];
-        y[i] = f->xgeom_translated[3*(f->iobcnode[i]-1)+1];
-        z[i] = f->xgeom_translated[3*(f->iobcnode[i]-1)+2];
+        x[i] = f->xgeom_translated[dim*(f->iobcnode[i]-1)];
+        y[i] = f->xgeom_translated[dim*(f->iobcnode[i]-1)+1];
+        z[i] = (dim == 3) ? f->xgeom_translated[3*(f->iobcnode[i]-1)+2]:0.0;
         dx[i] = 1.0;
     }
 

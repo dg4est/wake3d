@@ -43,6 +43,10 @@ void tioga_load_dynamic_library() {
   *(void **)(&t->init) = dlsym(t->group_handle, "tioga_init_");
   if ((error = dlerror()) != NULL) {fputs(error, stderr);}
 
+  /* optional: only needed for 2D meshes */
+  *(void **)(&t->init_dim) = dlsym(t->group_handle, "tioga_init_dim_");
+  dlerror();
+
   *(void **)(&t->performconnectivity) = dlsym(t->group_handle, "tioga_performconnectivity_");
   if ((error = dlerror()) != NULL) {fputs(error, stderr);}
 
@@ -232,7 +236,7 @@ void set_resolutions(int user_spec_res){
     }
 
     f->node_res = my_alloc(double,f->nnode);
-    int ncell = f->ntet+f->nprism+f->npyramid+f->nhex;
+    int ncell = f->ntet+f->nprism+f->npyramid+f->nhex+f->ntri+f->nquad;
     f->cell_res = my_alloc(double,ncell);
 
     for(i=0;i<f->nnode;i++){
@@ -302,6 +306,26 @@ void tioga_registergrid_data(){
   flow_solver_t *f = d->flow;
 
   /* every proc has to register an unstructured grid even if there is nothing in it */
+  if (d->dim == 2) {
+    /* triangles and quadrilaterals */
+    int ntypes = 2, nv3 = 3, nv4 = 4;
+    d->tioga->registergrid_data(&d->global_body_tag,
+                                &f->nnode,
+                                 f->xgeom_translated,
+                                 f->iblank,
+                                &f->nwbc,
+                                &f->nobc,
+                                 f->iwbcnode,
+                                 f->iobcnode,
+                                &ntypes,
+                                &nv3,
+                                &f->ntri,
+                                 f->ndc_tri,
+                                &nv4,
+                                &f->nquad,
+                                 f->ndc_quad);
+    return;
+  }
   d->tioga->registergrid_data(&d->global_body_tag,
                               &f->nnode,
                                f->xgeom_translated,
