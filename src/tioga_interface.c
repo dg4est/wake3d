@@ -47,6 +47,16 @@ void tioga_load_dynamic_library() {
   *(void **)(&t->init_dim) = dlsym(t->group_handle, "tioga_init_dim_");
   dlerror();
 
+  /* optional: coupling meshes (regrid_surface) */
+  *(void **)(&t->register_coupling_mesh) = dlsym(t->group_handle, "tioga_register_coupling_mesh_");
+  dlerror();
+  *(void **)(&t->define_mapping) = dlsym(t->group_handle, "tioga_define_mapping_");
+  dlerror();
+  *(void **)(&t->compute_mappings) = dlsym(t->group_handle, "tioga_compute_mappings_");
+  dlerror();
+  *(void **)(&t->map_data) = dlsym(t->group_handle, "tioga_map_data_");
+  dlerror();
+
   *(void **)(&t->performconnectivity) = dlsym(t->group_handle, "tioga_performconnectivity_");
   if ((error = dlerror()) != NULL) {fputs(error, stderr);}
 

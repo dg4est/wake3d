@@ -86,6 +86,10 @@ void flow_load_dynamic_library() {
   *(void **)(&f->real2ghost) = NULL;
   *(void **)(&f->real2ghost) = dlsym(group_handle, "driver_interface_real2ghost");
 
+  /* optional: regrid around the driver's surface (off-body solver) */
+  *(void **)(&f->surface_regrid) = dlsym(group_handle, "driver_interface_surface_regrid");
+  dlerror();
+
   *(void **)(&f->get_igbp_data) = NULL;
   *(void **)(&f->get_igbp_data) = dlsym(group_handle, "driver_interface_get_igbp_data");
 
@@ -309,6 +313,13 @@ void flow_obc_regrid() {
     (*f->igbp_regrid)(f->obc->nobc,f->obc->x,f->obc->y,f->obc->z,f->obc->dx);
   }
 
+}
+
+void flow_surface_regrid(void (*query)(int*,double*,double*,double*)) {
+  flow_solver_t *f = d->flow;
+  if((f->surface_regrid)!=NULL){
+    (*f->surface_regrid)(query);
+  }
 }
 
 void flow_igbp_regrid() {
