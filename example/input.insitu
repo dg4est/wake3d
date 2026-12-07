@@ -1,0 +1,76 @@
+# =========================================================================== #
+# WAKE3D in-situ visualization settings (Ascent)                              #
+#                                                                             #
+# Enabled by "insitu_so_file: <path>/libwake3d_insitu.so" in input.wake3d;    #
+# this file is input.insitu next to input.wake3d, or "insitu_input_file:".    #
+#                                                                             #
+# The file is checked at every time step and re-read when it changes: add,    #
+# remove or change geometries while the simulation runs. A change is read     #
+# once the file is a second old. An edit with an error is reported (with     #
+# its line) and the previous settings are kept; so is a deleted file.         #
+#                                                                             #
+# "key: value" lines; "#" starts a comment; values are separated by spaces    #
+# or commas. "geometry: <type>" starts a geometry: the keys after it belong   #
+# to it. Keys before the first geometry are global.                           #
+# =========================================================================== #
+
+# ----- global settings ----------------------------------------------------- #
+output_directory: insitu      # relative to this file; one directory per geometry
+gamma: 1.4                    # ratio of specific heats (pressure, mach)
+blanking: hole                # overset cells not shown: none | hole | hole_fringe
+high_order_refinement: 0      # high-order cells: sub-cells per edge (0: the
+                              #   polynomial degree of each cell)
+variables: density velocity pressure mach   # default list of every geometry
+
+# Variables: density, momentum, energy (the solver's conservative variables),
+# velocity, pressure, mach, iblank, vorticity, qcriterion (computed by Ascent
+# from velocity), field0, field1, ... (the solver's raw fields).
+
+# ----- geometries ----------------------------------------------------------- #
+# Keys of every geometry:
+#   label:          name of the output files (default: type + number)
+#   frequency:      every N steps (and at the last step); -1: last step only;
+#                   0: off
+#   start_step:, end_step:   only between these steps
+#   variables:      variables written (default: the global list)
+#   output:         extract and/or image (default extract)
+#                     extract: Blueprint HDF5 (<label>.cycle_NNNNNN.root), for
+#                              VisIt (Blueprint reader) and ParaView
+#                     image:   PNG rendered by Ascent (<label>_NNNNNN.png)
+#   image_variable: scalar shown in the image (default: first scalar variable)
+#   image_size: 1024 1024    color_range: lo hi
+#   camera_position: x y z   camera_look_at: x y z   camera_up: x y z
+#   camera_zoom: z
+#
+# Types and their keys:
+#   volume      the whole mesh
+#   plane       (3D) center: x y z, normal: x y z
+#   isosurface  variable: <scalar>, values: v1 v2 ... (contour lines in 2D)
+#   threshold   variable: <scalar>, range: lo hi (the cells inside the range)
+#   box         lo: x y [z], hi: x y [z], keep: inside | outside
+#   sphere      center: x y [z], radius: r, keep: inside | outside
+#               (a circle in 2D)
+#   actions     file: <Ascent actions, YAML or JSON> (re-read when it changes);
+#               runs Ascent's own actions at this geometry's frequency, with
+#               the global variables published
+
+geometry: plane
+label: midplane
+center: 0.0 0.0 0.0
+normal: 0.0 0.0 1.0
+frequency: 50
+output: extract image
+image_variable: mach
+
+geometry: isosurface
+label: vortex_cores
+variable: qcriterion
+values: 0.1
+variables: mach vorticity
+frequency: 100
+
+geometry: box
+label: near_body
+lo: -2.0 -2.0 -2.0
+hi:  4.0  2.0  2.0
+frequency: -1              # the last step only

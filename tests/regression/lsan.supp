@@ -2,3 +2,6 @@
 # Cray MPICH MPI-IO: MPI_File_open -> ADIOI_CRAY_cb_nidlist_init calls
 # MPI_Comm_compare, which leaks an MPI group (12-24 bytes) on every open.
 leak:ADIOI_CRAY_cb_nidlist_init
+# Ascent 0.9.5: the relay extract (Blueprint HDF5 output) leaks ~88 bytes per
+# extract written (ascent::runtime::filters::RelayIOSave::execute).
+leak:ascent::runtime::filters::RelayIOSave::execute

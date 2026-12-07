@@ -56,6 +56,8 @@ struct Config {
   std::vector<std::string> solver_libs;  ///< indexed by solver id
   std::string tioga_lib;
   std::string insitu_lib;  ///< optional in-situ library (empty: off)
+  std::filesystem::path insitu_input;  ///< in-situ input file, absolute (default input.insitu
+                                       ///< next to the input file)
 
   int restart_counter = 0;
   int atm_group = -1;

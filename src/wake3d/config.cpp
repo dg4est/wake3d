@@ -14,7 +14,7 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers) {
       "number_groups", "number_solver_so_files", "dimension", "number_fields", "regrid_interval",
       "plot_interval", "restart_counter", "atm_group", "number_time_steps", "off_body_group", "ncyc",
       "spin_test", "mesh_motion", "regrid_surface", "variable_ncyc_flag", "tioga_so_file",
-      "visit_so_file", "insitu_so_file", "solver_shutdown", "overset_verbose_flag",
+      "visit_so_file", "insitu_so_file", "insitu_input_file", "solver_shutdown", "overset_verbose_flag",
       "overset_stat_output", "overset_stat_holemap", "overset_time_register",
       "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update"};
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
@@ -145,6 +145,10 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   c.time_accurate = in.get_int_or(key("tacc", c.group), 1) != 0;
 
   c.insitu_lib = in.get_string("insitu_so_file").value_or("");
+  {
+    const std::filesystem::path f = in.get_string("insitu_input_file").value_or("input.insitu");
+    c.insitu_input = (f.is_absolute() ? f : c.input_file.parent_path() / f).lexically_normal();
+  }
   if (in.has("visit_so_file")) {
     log::warn("visit_so_file: VisIt Libsim support was removed; use insitu_so_file (Ascent). Ignored.");
   }

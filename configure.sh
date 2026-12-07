@@ -81,6 +81,7 @@ help() {
     echo "    --release  -opt    compile the project in optimized mode"
     echo "    --debug    -deb    compile the project in debug mode"
     echo "    --sanitize -asan   debug build with AddressSanitizer/LeakSanitizer/UBSan"
+    echo "    --insitu=<dir>     build libwake3d_insitu.so with the Ascent install in <dir>"
     echo " "
     echo "  [COMPILER OPTIONS]:"
     echo "     CC=<arg>     cc=<arg>    sets the C compiler"
@@ -131,6 +132,10 @@ do
     BUILD_SUFFIX="_asan"
     BUILD_TYPE="Debug"
     SANITIZE=ON
+
+  elif [ "${var:0:9}" == "--insitu=" ]; then
+    INSITU_ASCENT_DIR=${var:9}
+    echo -e "[OPTION]   In-situ (Ascent): $yC$INSITU_ASCENT_DIR$eC"
 
   elif [ "$var" == "--tests" -o "$var" == "-tests" ]; then
     echo ${opt_str} "Turning on unit testing"
@@ -254,7 +259,12 @@ if [ $BUILD_WAKE == 1 ]; then
   fi
   cd $COMPILE_BUILD_WAKE_DIRECTORY
 
-  cmake -D CMAKE_CXX_COMPILER=${CXX_PATH}                           \
+  INSITU_ARGS=""
+  if [ -n "${INSITU_ASCENT_DIR}" ]; then
+    INSITU_ARGS="-D WAKE3D_INSITU=ON -D CMAKE_PREFIX_PATH=${INSITU_ASCENT_DIR} -D CMAKE_C_COMPILER=${CC_PATH}"
+  fi
+  cmake ${INSITU_ARGS}                                              \
+        -D CMAKE_CXX_COMPILER=${CXX_PATH}                           \
         -D CMAKE_CXX_FLAGS="${CXX_FLAGS}"                           \
         -D WAKE3D_SANITIZE=${SANITIZE}                              \
         -D CMAKE_LINKER=${LD_PATH}                                  \
