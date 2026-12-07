@@ -1,0 +1,19 @@
+#!/bin/bash -l
+#PBS -N wake3d-asan
+#PBS -A WYOM0266
+#PBS -q develop
+#PBS -l select=1:ncpus=8:mpiprocs=8:mem=32GB
+#PBS -l walltime=00:45:00
+#PBS -j oe
+# Runs the regression cases with a WAKE3D_SANITIZE=ON driver.
+#   qsub -v ROOT=<run root with the cases>,EXE=<asan wake3d.mpi> run_asan.pbs
+# Leak reports are written to <case>/asan.<pid>; frames from libwake.so or
+# wake3d.mpi are the driver's own.
+module restore wake3d
+export ASAN_OPTIONS=detect_leaks=1:log_path=asan:abort_on_error=0
+export UBSAN_OPTIONS=print_stacktrace=1
+for c in cyl cyl_amr cyl_surf vortex; do
+  cd "$ROOT/$c"
+  mpiexec -n 4 -ppn 4 "$EXE" input.wake3d > log.txt 2>&1
+  echo "$c exit=$?"
+done

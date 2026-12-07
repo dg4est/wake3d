@@ -12,30 +12,63 @@ __/\\\______________/\\\_____/\\\\\\\\\_____/\\\________/\\\__/\\\\\\\\\\\\\\\__
 
 ## Getting Started
 
-Configure and build WAKE3D
+WAKE3D is written in C++20 and needs CMake 3.20+ and an MPI C++ compiler. On
+Derecho, build everything (wake3d, the solvers, TIOGA, Ascent) in the same
+environment:
+
 ```shell
-Usage: ./configure.sh <OPTIONS> <COMPILER OPTIONS>
- 
-  [OPTION]:
-    --help     -h      displays this help message
-    --clean    -c      removes build directory: builds/wake3d_{}
-    --release  -opt    compile the project in optimized mode
-    --debug    -deb    compile the project in debug mode
- 
-  [COMPILER OPTIONS]:
-     CC=<arg>     cc=<arg>    sets the C compiler
-    CXX=<arg>    cxx=<arg>    sets the C++ compiler
- 
-      C_FLAGS=<arg>    c_flags=<arg>    sets the C compiler flags
-    CXX_FLAGS=<arg>  cxx_flags=<arg>    sets the C++ compiler flags
- 
-  Recommended Options:
-    Default (-go): ./configure.sh -go
-     sets CC=mpicc CXX=mpicxx
-  
-    Intel MPI (-impi): ./configure.sh -impi
-     sets CC=mpiicc CXX=mpiicpc
+module restore wake3d
+./configure.sh -go            # release build: builds/wake3d_release, install/wake3d_release
+./configure.sh -go --debug    # debug build
+./configure.sh -go --sanitize # debug build with AddressSanitizer/LeakSanitizer/UBSan
 ```
+
+or with CMake directly:
+
+```shell
+cmake -S . -B build -DCMAKE_CXX_COMPILER=mpicxx [-DWAKE3D_SANITIZE=ON]
+cmake --build build -j
+./build/bin/wake3d_unit_tests
+```
+
+Run with `mpiexec -n <ranks> wake3d.mpi [input.wake3d]`.
+
+### Input file
+
+The input format is unchanged: one `key: value` per line, text after `#` is a
+comment, and values may be separated by spaces or commas. The input file is
+read once by rank 0 and broadcast, and it is re-read during the run when it is
+modified (`regrid_interval`, `plot_interval`, `number_time_steps`, `ncyc`,
+`variable_ncyc_flag` and the overset verbosity keys).
+
+Changes from the C driver:
+
+* Unknown keywords (for example the typo `retart_counter:`) and repeated
+  keywords are reported at startup. A value that is not a number where one is
+  expected is an error.
+* `regrid_interval: 0` and `plot_interval: 0` mean "never" (they used to
+  divide by zero).
+* `overset_verbose_flag: <mask>` with a positive mask is now used as the TIOGA
+  verbosity mask (it used to be ignored); `-1` still turns everything on.
+* A rank that belongs to no group (more ranks than the groups add up to) is an
+  error.
+* `solver_shutdown: 0|1` (default 1): call the solver's optional
+  `driver_interface_shutdown` at the end of the run, so that the solver frees
+  its memory. TIOGA's memory is freed with `tioga_delete_`.
+* `visit_so_file:` is ignored: VisIt Libsim support was removed. In-situ
+  visualization with Ascent (`insitu_so_file:`) is coming in the next stage of
+  the rewrite.
+* The driver's exchanges between near-body and off-body ranks (IGBP gathers,
+  p4est point search) only involve the ranks whose grids overlap, and the
+  input file is no longer read or checked by every rank.
+
+### Regression tests
+
+`tests/regression/setup_cases.sh` sets up four 2D cases (cylinder, cylinder
+with AMR and IGBP regrids, cylinder with `regrid_surface`, isentropic vortex);
+`tests/regression/run_regression.pbs` runs them with two drivers and
+`tests/regression/compare.sh` compares the TIOGA statistics and every output
+file of the two runs.
 
 ## Two-dimensional overset
 

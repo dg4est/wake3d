@@ -1,33 +1,29 @@
-
-# Create variable "WAKE_H" which contains all files ending in *.h
-file(GLOB WAKE_H *.h)
-
-# Create variable "DEMO_SRC" containing all entries following it
-set(WAKE_SRC
-    tioga_interface.c
-    flow_interface.c
-    visit_interface.c
-    input.c
-    driver.c
-    alloc.c
-    search_p4est.c
-    surface_regrid.c
+add_library(wake SHARED
+  wake3d/log.cpp
+  wake3d/mpi.cpp
+  wake3d/input_file.cpp
+  wake3d/config.cpp
+  wake3d/shared_library.cpp
+  wake3d/mesh.cpp
+  wake3d/solver_plugin.cpp
+  wake3d/tioga_plugin.cpp
+  wake3d/sparse_exchange.cpp
+  wake3d/p4est_search.cpp
+  wake3d/overset.cpp
+  wake3d/igbp.cpp
+  wake3d/surface_regrid.cpp
+  wake3d/driver.cpp
 )
+target_include_directories(wake PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+  $<INSTALL_INTERFACE:include>)
+target_link_libraries(wake PUBLIC MPI::MPI_CXX ${CMAKE_DL_LIBS} PRIVATE wake3d_options)
 
-# Build shared library
-add_library(wake SHARED ${WAKE_SRC} ${WAKE_H})
+add_executable(wake3d.mpi main.cpp)
+target_link_libraries(wake3d.mpi PRIVATE wake wake3d_options)
 
-# Create executable "wake3d" which depends on main.c
-add_executable(wake3d.mpi main.c)
-
-# Link our shared library "wakeLib" to our executable "wake3d"
-target_link_libraries(wake3d.mpi wake m)
-
-# Install targets into specific directories
 install(TARGETS wake3d.mpi wake
-	RUNTIME DESTINATION bin/
-	LIBRARY DESTINATION lib/
-	ARCHIVE DESTINATION lib/
-)
-
-install(FILES ${WAKE_H} DESTINATION include)
+  RUNTIME DESTINATION bin
+  LIBRARY DESTINATION lib
+  ARCHIVE DESTINATION lib)
+install(DIRECTORY wake3d DESTINATION include FILES_MATCHING PATTERN "*.hpp")
