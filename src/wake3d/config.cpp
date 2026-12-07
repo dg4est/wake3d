@@ -1,0 +1,190 @@
+#include "wake3d/config.hpp"
+
+#include "wake3d/log.hpp"
+
+namespace wake3d {
+namespace {
+
+std::string key(const char* stem, int i) { return log::format("%s%d", stem, i); }
+
+/** Every input key the driver reads, so typos can be reported. Per-group and
+ *  per-solver keys are matched by stem. */
+void mark_known_keys(const InputFile& in, int ngroups, int nsolvers) {
+  static constexpr const char* scalar[] = {
+      "number_groups", "number_solver_so_files", "dimension", "number_fields", "regrid_interval",
+      "plot_interval", "restart_counter", "atm_group", "number_time_steps", "off_body_group", "ncyc",
+      "spin_test", "mesh_motion", "regrid_surface", "variable_ncyc_flag", "tioga_so_file",
+      "visit_so_file", "insitu_so_file", "solver_shutdown", "overset_verbose_flag",
+      "overset_stat_output", "overset_stat_holemap", "overset_time_register",
+      "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update"};
+  for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
+  for (int g = 0; g < ngroups; ++g) {
+    for (const char* stem : {"group", "translation", "receptor_only", "tacc"}) (void)in.get_string(key(stem, g));
+  }
+  for (int s = 0; s < nsolvers; ++s) (void)in.get_string(key("so", s));
+}
+
+void sanitize_initial(RuntimeOptions& rt) {
+  if (rt.number_time_steps < 0) rt.number_time_steps = 10000000;
+  // 0 used to divide by zero in the step loop: it now means "never"
+  if (rt.regrid_interval < 0) rt.regrid_interval = rt.number_time_steps + 1;
+  if (rt.plot_interval < 0) rt.plot_interval = rt.number_time_steps + 1;
+  if (rt.regrid_interval == 0) rt.regrid_interval = kNever;
+  if (rt.plot_interval == 0) rt.plot_interval = kNever;
+}
+
+void sanitize_reload(RuntimeOptions& rt) {
+  if (rt.plot_interval <= 0) rt.plot_interval = kNever;
+  if (rt.regrid_interval <= 0) rt.regrid_interval = kNever;
+  if (rt.number_time_steps <= 0) rt.number_time_steps = kNever;
+}
+
+void read_runtime(const InputFile& in, RuntimeOptions& rt) {
+  rt.regrid_interval = in.get_int_or("regrid_interval", rt.regrid_interval);
+  rt.plot_interval = in.get_int_or("plot_interval", rt.plot_interval);
+  rt.number_time_steps = in.get_int_or("number_time_steps", rt.number_time_steps);
+  rt.ncyc = in.get_int_or("ncyc", rt.ncyc);
+  rt.variable_ncyc = in.get_int_or("variable_ncyc_flag", rt.variable_ncyc ? 1 : 0) != 0;
+  rt.overset_verbose = read_overset_verbose(in);
+}
+
+}  // namespace
+
+int read_overset_verbose(const InputFile& in) {
+  const int flag = in.get_int_or("overset_verbose_flag", 0);
+  if (flag == -1) return overset_mask::all;
+  if (flag != 0) return flag;  // a bit mask given directly
+
+  struct Bit {
+    const char* key;
+    int mask;
+  };
+  static constexpr Bit bits[] = {
+      {"overset_stat_output", overset_mask::stat_output},
+      {"overset_stat_holemap", overset_mask::stat_holemap},
+      {"overset_time_register", overset_mask::time_register},
+      {"overset_time_profile", overset_mask::time_profile},
+      {"overset_time_conn", overset_mask::time_conn},
+      {"overset_time_connhigh", overset_mask::time_connhigh},
+      {"overset_time_update", overset_mask::time_update},
+  };
+  int mask = 0;
+  for (const Bit& b : bits)
+    if (in.get_int_or(b.key, 0) != 0) mask |= b.mask;
+  return mask;
+}
+
+Config Config::load(const InputFile& in, const std::filesystem::path& path, int world_rank,
+                    int world_size) {
+  Config c;
+  c.input_file = std::filesystem::absolute(path);
+
+  const int ngroups = in.require_int("number_groups");
+  const int nsolvers = in.require_int("number_solver_so_files");
+  if (ngroups < 1) throw Error(log::format("need at least one group: number_groups: %d", ngroups), true);
+  if (nsolvers < 1) {
+    throw Error(log::format("need at least one solver: number_solver_so_files: %d", nsolvers), true);
+  }
+
+  c.dim = in.get_int_or("dimension", 3);
+  if (c.dim != 2 && c.dim != 3) throw Error(log::format("dimension must be 2 or 3: %d", c.dim), true);
+  c.nfield = in.get_int_or("number_fields", c.dim + 2);
+  if (c.nfield < 1) throw Error(log::format("number_fields must be positive: %d", c.nfield), true);
+
+  c.restart_counter = in.get_int_or("restart_counter", 0);
+  if (c.restart_counter < 0) c.restart_counter = 0;
+  c.atm_group = in.get_int_or("atm_group", -1);
+  c.off_body_group = in.get_int_or("off_body_group", -1);
+  c.spin_test = in.get_int_or("spin_test", 0) != 0;
+  c.mesh_motion = in.get_int_or("mesh_motion", 0) != 0 || c.spin_test;  // spin test rotates the near-body
+  c.regrid_surface = in.get_int_or("regrid_surface", 0) != 0;
+  c.solver_shutdown = in.get_int_or("solver_shutdown", 1) != 0;
+
+  read_runtime(in, c.runtime);
+  sanitize_initial(c.runtime);
+
+  // groups: contiguous rank ranges in group order
+  int sum = 0;
+  for (int g = 0; g < ngroups; ++g) {
+    const auto v = in.get_ints(key("group", g), 2);
+    if (!v) throw Error(log::format("mandatory keyword 'group%d:' not found", g), true);
+    GroupSpec spec{(*v)[0], (*v)[1]};
+    if (spec.solver_id < 0 || spec.solver_id >= nsolvers) {
+      throw Error(log::format("group%d: solver id %d is not in 0..%d", g, spec.solver_id, nsolvers - 1),
+                  true);
+    }
+    if (spec.nprocs < 1) throw Error(log::format("group%d: needs at least one rank", g), true);
+    if (world_rank >= sum && world_rank < sum + spec.nprocs) c.group = g;
+    sum += spec.nprocs;
+    c.groups.push_back(spec);
+  }
+  if (sum != world_size) {
+    log::warn("total number of MPI ranks %d does not match the sum of the group ranks %d", world_size, sum);
+  }
+  if (sum < world_size) {
+    throw Error(log::format("ranks %d..%d belong to no group", sum, world_size - 1), true);
+  }
+
+  c.solver_libs.resize(static_cast<std::size_t>(nsolvers));
+  for (int s = 0; s < nsolvers; ++s) {
+    // only the solvers some group uses are needed
+    bool used = false;
+    for (const GroupSpec& g : c.groups) used |= (g.solver_id == s);
+    if (used) {
+      c.solver_libs[static_cast<std::size_t>(s)] = in.require_string(key("so", s));
+    } else {
+      c.solver_libs[static_cast<std::size_t>(s)] = in.get_string(key("so", s)).value_or("");
+    }
+  }
+  c.tioga_lib = in.require_string("tioga_so_file");
+
+  if (auto v = in.get_doubles(key("translation", c.group), 3)) {
+    c.translation = {(*v)[0], (*v)[1], (*v)[2]};
+  }
+  c.receptor_only = in.get_int_or(key("receptor_only", c.group), 0) != 0;
+  c.time_accurate = in.get_int_or(key("tacc", c.group), 1) != 0;
+
+  c.insitu_lib = in.get_string("insitu_so_file").value_or("");
+  if (in.has("visit_so_file")) {
+    log::warn("visit_so_file: VisIt Libsim support was removed; use insitu_so_file (Ascent). Ignored.");
+  }
+
+  if (c.atm_group >= 0 && c.dim == 2) throw Error("atm_group is 3D only", true);
+
+  if (log::is_root()) {
+    mark_known_keys(in, ngroups, nsolvers);
+    for (const auto& [k, line] : in.duplicate_keys()) {
+      log::warn("%s line %d: '%s:' appears again; the first value is used", in.name().c_str(), line,
+                k.c_str());
+    }
+    for (const auto& [k, line] : in.unused_keys()) {
+      log::warn("%s line %d: unknown keyword '%s:' (ignored)", in.name().c_str(), line, k.c_str());
+    }
+  }
+  return c;
+}
+
+void Config::reload_runtime(const InputFile& in) {
+  read_runtime(in, runtime);
+  sanitize_reload(runtime);
+}
+
+void Config::print_options() const {
+  auto show = [](int v) { return v == kNever ? std::string("never") : std::to_string(v); };
+  log::info("+==========================================+");
+  log::info(" WAKE3D Optional Inputs:");
+  log::info(" dimension: %d", dim);
+  log::info(" number_fields: %d", nfield);
+  log::info(" regrid_interval: %s", show(runtime.regrid_interval).c_str());
+  log::info(" plot_interval: %s", show(runtime.plot_interval).c_str());
+  log::info(" number_time_steps: %s", show(runtime.number_time_steps).c_str());
+  log::info(" ncyc: %d", runtime.ncyc);
+  log::info(" mesh_motion: %d", mesh_motion ? 1 : 0);
+  log::info(" regrid_surface: %d", regrid_surface ? 1 : 0);
+  log::info(" variable_ncyc_flag: %d", runtime.variable_ncyc ? 1 : 0);
+  log::info(" overset_verbose_flag: %d", runtime.overset_verbose);
+  log::info("+==========================================+");
+  log::info(" ");
+}
+
+}  // namespace wake3d

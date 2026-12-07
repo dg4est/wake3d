@@ -1,0 +1,4 @@
+# LeakSanitizer suppressions for leaks outside wake3d and the solvers.
+# Cray MPICH MPI-IO: MPI_File_open -> ADIOI_CRAY_cb_nidlist_init calls
+# MPI_Comm_compare, which leaks an MPI group (12-24 bytes) on every open.
+leak:ADIOI_CRAY_cb_nidlist_init

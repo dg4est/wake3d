@@ -1,0 +1,70 @@
+/**
+ * \file   driver.hpp
+ * \brief  The wake3d driver: runs the flow solvers of every group in lockstep
+ *         and couples their grids through TIOGA.
+ */
+#pragma once
+
+#include <filesystem>
+#include <memory>
+
+#include "wake3d/config.hpp"
+#include "wake3d/mpi.hpp"
+
+namespace wake3d {
+
+class SolverPlugin;
+class TiogaPlugin;
+class OversetCoupler;
+class IgbpGather;
+class SurfaceRegrid;
+
+class Driver {
+ public:
+  /** Reads the input, loads the libraries, initializes every solver and
+   *  computes the first overset connectivity. MPI must be initialized. */
+  Driver(int argc, char** argv);
+  /** Frees TIOGA and the solvers (driver_interface_shutdown) and closes the
+   *  libraries. */
+  ~Driver();
+  Driver(const Driver&) = delete;
+  Driver& operator=(const Driver&) = delete;
+
+  /** The time steps (or the spin test). */
+  void run();
+
+  const mpi::Comm& comm() const { return comm_; }
+
+ private:
+  void initialize(const std::filesystem::path& input);
+  void time_loop();
+  void spin_test();
+  void time_step();
+  void time_step_nearbody_move();
+  void check_input_file();
+  void output_solution(int index);
+  void refresh_mesh();
+  void regrid(bool efficient);
+  void reconnect_moving_mesh();
+  void shutdown() noexcept;
+
+  mpi::Comm world_;  ///< MPI_COMM_WORLD (handed to TIOGA)
+  mpi::Comm comm_;   ///< a duplicate of world for the driver's own messages
+  mpi::Comm group_comm_;
+  Config cfg_;
+  std::filesystem::file_time_type input_mtime_{};
+
+  bool off_body_group_ = false;
+  bool off_body_mode_ = false;
+  bool atm_group_ = false;
+  bool atm_mode_ = false;
+  int ncyc_increase_ = 0;
+
+  std::unique_ptr<SolverPlugin> solver_;
+  std::unique_ptr<TiogaPlugin> tioga_;
+  std::unique_ptr<OversetCoupler> overset_;
+  std::unique_ptr<IgbpGather> igbp_;
+  std::unique_ptr<SurfaceRegrid> surface_;
+};
+
+}  // namespace wake3d

@@ -1,0 +1,111 @@
+#include "wake3d/tioga_plugin.hpp"
+
+#include "wake3d/log.hpp"
+
+namespace wake3d {
+namespace {
+char kRow[] = "row";
+}
+
+TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
+  init_ = lib_.required<InitFn>("tioga_init_");
+  init_dim_ = lib_.optional<InitDimFn>("tioga_init_dim_");
+  delete_ = lib_.optional<VoidFn>("tioga_delete_");
+  setverbose_ = lib_.required<IntPtrFn>("tioga_setverbosity_");
+  registergrid_ = lib_.required<RegisterGridFn>("tioga_registergrid_data_");
+  setcelliblank_ = lib_.required<IntPtrFn>("tioga_setcelliblank_");
+  set_highorder_ = lib_.required<HighOrderFn>("tioga_set_highorder_callback_");
+  set_p4est_ = lib_.required<VoidFn>("tioga_set_p4est_");
+  set_search_cb_ = lib_.required<SearchCbFn>("tioga_set_p4est_search_callback_");
+  setresolutions_ = lib_.required<ResolutionsFn>("tioga_setresolutions_");
+  preprocess_ = lib_.required<VoidFn>("tioga_preprocess_grids_");
+  connect_ = lib_.required<VoidFn>("tioga_performconnectivity_");
+  connect_high_ = lib_.required<VoidFn>("tioga_performconnectivity_highorder_");
+  dataupdate_ = lib_.required<DataUpdateFn>("tioga_dataupdate_");
+
+  coupling_mesh_ = lib_.optional<CouplingMeshFn>("tioga_register_coupling_mesh_");
+  define_mapping_ = lib_.optional<DefineMappingFn>("tioga_define_mapping_");
+  compute_mappings_ = lib_.optional<VoidFn>("tioga_compute_mappings_");
+  map_data_ = lib_.optional<MapDataFn>("tioga_map_data_");
+}
+
+TiogaPlugin::~TiogaPlugin() { destroy(); }
+
+void TiogaPlugin::init(MPI_Comm comm, int dim) {
+  if (dim == 3) {
+    init_(comm);
+  } else {
+    if (!init_dim_) throw Error("dimension 2 needs a TIOGA with tioga_init_dim_", true);
+    init_dim_(comm, &dim);
+  }
+  initialized_ = true;
+}
+
+void TiogaPlugin::destroy() noexcept {
+  if (initialized_ && delete_) delete_();
+  initialized_ = false;
+}
+
+void TiogaPlugin::set_verbosity(int flags) const { setverbose_(&flags); }
+
+void TiogaPlugin::register_grid(int body_tag, int nnode, double* xyz, int* iblank, int nwbc, int nobc,
+                                int* wbc, int* obc, int ntypes, const int* nv, const int* count,
+                                int* const* conn) const {
+  // TIOGA reads the counts at registration and keeps only the array pointers
+  int nvv[4], cnt[4];
+  for (int i = 0; i < ntypes; ++i) {
+    nvv[i] = nv[i];
+    cnt[i] = count[i];
+  }
+  if (ntypes == 2) {
+    registergrid_(&body_tag, &nnode, xyz, iblank, &nwbc, &nobc, wbc, obc, &ntypes, &nvv[0], &cnt[0],
+                  conn[0], &nvv[1], &cnt[1], conn[1]);
+  } else if (ntypes == 4) {
+    registergrid_(&body_tag, &nnode, xyz, iblank, &nwbc, &nobc, wbc, obc, &ntypes, &nvv[0], &cnt[0],
+                  conn[0], &nvv[1], &cnt[1], conn[1], &nvv[2], &cnt[2], conn[2], &nvv[3], &cnt[3],
+                  conn[3]);
+  } else {
+    throw Error(log::format("register_grid: %d cell blocks (2 or 4 expected)", ntypes));
+  }
+}
+
+void TiogaPlugin::set_high_order_callbacks(void* corn, void* crrn, void* dit, void* cdf, void* crc) const {
+  set_highorder_(corn, crrn, dit, cdf, crc);
+}
+
+void TiogaPlugin::set_p4est_search_callback(SearchFn* search, IntersectFn* intersect) const {
+  set_search_cb_(search, intersect);
+}
+
+void TiogaPlugin::data_update(double* q, int nvar) const { dataupdate_(q, &nvar, kRow); }
+
+bool TiogaPlugin::has_coupling_meshes() const {
+  return coupling_mesh_ && define_mapping_ && compute_mappings_ && map_data_;
+}
+
+void TiogaPlugin::register_point_mesh(int id, int n, double* xyz) const {
+  int cell_dim = 0, ntypes = 0;
+  coupling_mesh_(&id, &cell_dim, &n, xyz, &ntypes);
+}
+
+void TiogaPlugin::register_surface_mesh(int id, int dim, int nnode, double* xyz, int nseg_or_tri,
+                                        int* conn0, int nquad, int* conn1) const {
+  int cell_dim = dim - 1;
+  if (dim == 2) {
+    int ntypes = 1, nv = 2;
+    coupling_mesh_(&id, &cell_dim, &nnode, xyz, &ntypes, &nv, &nseg_or_tri, conn0);
+  } else {
+    int ntypes = 2, nv3 = 3, nv4 = 4;
+    coupling_mesh_(&id, &cell_dim, &nnode, xyz, &ntypes, &nv3, &nseg_or_tri, conn0, &nv4, &nquad, conn1);
+  }
+}
+
+void TiogaPlugin::define_mapping(int id, int from, int to, int method, int constraint) const {
+  define_mapping_(&id, &from, &to, &method, &constraint);
+}
+
+void TiogaPlugin::map_data(int id, double* from, double* to, int nvar) const {
+  map_data_(&id, from, to, &nvar, kRow);
+}
+
+}  // namespace wake3d

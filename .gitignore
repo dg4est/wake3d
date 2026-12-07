@@ -6,3 +6,7 @@
 bin
 builds/
 install/
+build/
+build-*/
+build*.log
+build-cmake.err

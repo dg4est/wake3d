@@ -55,6 +55,8 @@ BUILD_TYPE="Release"
 # make and install command
 # ======================== #
 MAKE_CMD="make -j4 install"
+SANITIZE=OFF
+INSITU_ASCENT_DIR=
 
 # ============== #
 # print strings
@@ -78,6 +80,7 @@ help() {
     echo "    --clean    -c      removes build directory: builds/wake3d_{}"
     echo "    --release  -opt    compile the project in optimized mode"
     echo "    --debug    -deb    compile the project in debug mode"
+    echo "    --sanitize -asan   debug build with AddressSanitizer/LeakSanitizer/UBSan"
     echo " "
     echo "  [COMPILER OPTIONS]:"
     echo "     CC=<arg>     cc=<arg>    sets the C compiler"
@@ -122,6 +125,12 @@ do
     echo ${opt_str} "Compiling in debug mode"
     BUILD_SUFFIX="_debug"
     BUILD_TYPE="Debug"
+
+  elif [ "$var" == "--sanitize" -o "$var" == "-sanitize" -o "$var" == "-asan" ]; then
+    echo ${opt_str} "Compiling in debug mode with sanitizers"
+    BUILD_SUFFIX="_asan"
+    BUILD_TYPE="Debug"
+    SANITIZE=ON
 
   elif [ "$var" == "--tests" -o "$var" == "-tests" ]; then
     echo ${opt_str} "Turning on unit testing"
@@ -245,10 +254,9 @@ if [ $BUILD_WAKE == 1 ]; then
   fi
   cd $COMPILE_BUILD_WAKE_DIRECTORY
 
-  cmake -D CMAKE_C_COMPILER=${CC_PATH}                              \
-        -D CMAKE_CXX_COMPILER=${CXX_PATH}                           \
-        -D CMAKE_C_FLAGS=${C_FLAGS}                                 \
-        -D CMAKE_CXX_FLAGS=${CXX_FLAGS}                             \
+  cmake -D CMAKE_CXX_COMPILER=${CXX_PATH}                           \
+        -D CMAKE_CXX_FLAGS="${CXX_FLAGS}"                           \
+        -D WAKE3D_SANITIZE=${SANITIZE}                              \
         -D CMAKE_LINKER=${LD_PATH}                                  \
         -D CMAKE_INSTALL_PREFIX=${COMPILE_INSTALL_WAKE_DIRECTORY}   \
         -D CMAKE_BUILD_TYPE=${BUILD_TYPE}                           \

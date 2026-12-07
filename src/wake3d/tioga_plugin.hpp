@@ -1,0 +1,93 @@
+/**
+ * \file   tioga_plugin.hpp
+ * \brief  TIOGA loaded from a shared library through its tioga_*_ C interface.
+ */
+#pragma once
+
+#include <mpi.h>
+
+#include <string>
+
+#include "wake3d/shared_library.hpp"
+
+namespace wake3d {
+
+class TiogaPlugin {
+ public:
+  using SearchFn = void(double*, int*, int*, int*);
+  using IntersectFn = void(int*, int*);
+
+  TiogaPlugin() = default;
+  explicit TiogaPlugin(const std::string& path);
+  ~TiogaPlugin();
+  TiogaPlugin(const TiogaPlugin&) = delete;
+  TiogaPlugin& operator=(const TiogaPlugin&) = delete;
+
+  /** tioga_init_ (3D) or tioga_init_dim_; throws if 2D is asked of a TIOGA without it. */
+  void init(MPI_Comm comm, int dim);
+  /** Frees TIOGA's state (tioga_delete_); also done on destruction. */
+  void destroy() noexcept;
+
+  void set_verbosity(int flags) const;
+  /** Registers one grid: \p ntypes blocks of (vertices, count, connectivity).
+   *  TIOGA keeps the array pointers until the next registration. */
+  void register_grid(int body_tag, int nnode, double* xyz, int* iblank, int nwbc, int nobc, int* wbc,
+                     int* obc, int ntypes, const int* nv, const int* count, int* const* conn) const;
+  void set_cell_iblank(int* iblank_cell) const { setcelliblank_(iblank_cell); }
+  void set_high_order_callbacks(void* corn, void* crrn, void* dit, void* cdf, void* crc) const;
+  void set_p4est() const { set_p4est_(); }
+  void set_p4est_search_callback(SearchFn* search, IntersectFn* intersect) const;
+  /** TIOGA keeps the pointers (which may be null). */
+  void set_resolutions(double* node_res, double* cell_res) const { setresolutions_(node_res, cell_res); }
+  void preprocess_grids() const { preprocess_(); }
+  void perform_connectivity() const { connect_(); }
+  void perform_connectivity_high_order() const { connect_high_(); }
+  void data_update(double* q, int nvar) const;
+
+  // coupling meshes (regrid_surface)
+  bool has_coupling_meshes() const;
+  void register_point_mesh(int id, int n, double* xyz) const;
+  /** Surface of segments (2D: one block) or triangles + quadrilaterals (3D). */
+  void register_surface_mesh(int id, int dim, int nnode, double* xyz, int nseg_or_tri, int* conn0,
+                             int nquad, int* conn1) const;
+  void define_mapping(int id, int from, int to, int method, int constraint) const;
+  void compute_mappings() const { compute_mappings_(); }
+  void map_data(int id, double* from, double* to, int nvar) const;
+
+ private:
+  using InitFn = void(MPI_Comm);
+  using InitDimFn = void(MPI_Comm, int*);
+  using VoidFn = void();
+  using IntPtrFn = void(int*);
+  using RegisterGridFn = void(int*, int*, double*, int*, int*, int*, int*, int*, int*, ...);
+  using HighOrderFn = void(void*, void*, void*, void*, void*);
+  using SearchCbFn = void(SearchFn*, IntersectFn*);
+  using ResolutionsFn = void(double*, double*);
+  using DataUpdateFn = void(double*, int*, char*);
+  using CouplingMeshFn = void(int*, int*, int*, double*, int*, ...);
+  using DefineMappingFn = void(int*, int*, int*, int*, int*);
+  using MapDataFn = void(int*, double*, double*, int*, char*);
+
+  SharedLibrary lib_;
+  bool initialized_ = false;
+  InitFn* init_ = nullptr;
+  InitDimFn* init_dim_ = nullptr;
+  VoidFn* delete_ = nullptr;
+  IntPtrFn* setverbose_ = nullptr;
+  RegisterGridFn* registergrid_ = nullptr;
+  IntPtrFn* setcelliblank_ = nullptr;
+  HighOrderFn* set_highorder_ = nullptr;
+  VoidFn* set_p4est_ = nullptr;
+  SearchCbFn* set_search_cb_ = nullptr;
+  ResolutionsFn* setresolutions_ = nullptr;
+  VoidFn* preprocess_ = nullptr;
+  VoidFn* connect_ = nullptr;
+  VoidFn* connect_high_ = nullptr;
+  DataUpdateFn* dataupdate_ = nullptr;
+  CouplingMeshFn* coupling_mesh_ = nullptr;
+  DefineMappingFn* define_mapping_ = nullptr;
+  VoidFn* compute_mappings_ = nullptr;
+  MapDataFn* map_data_ = nullptr;
+};
+
+}  // namespace wake3d

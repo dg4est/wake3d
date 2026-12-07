@@ -1,0 +1,21 @@
+#!/bin/bash -l
+#PBS -N wake3d-regr
+#PBS -A WYOM0266
+#PBS -q develop
+#PBS -l select=1:ncpus=8:mpiprocs=8:mem=32GB
+#PBS -l walltime=00:45:00
+#PBS -j oe
+# Runs the regression cases with the C reference driver (old) and the C++ driver (new).
+#   qsub -v ROOT=<run root>,OLD=<old wake3d.mpi>,NEW=<new wake3d.mpi>[,TESTS=<mpi test exe>] run_regression.pbs
+module restore wake3d
+set -u
+if [ -n "${TESTS:-}" ]; then mpiexec -n 4 -ppn 4 "$TESTS"; fi
+for c in cyl cyl_amr cyl_surf vortex; do
+  for v in old new; do
+    exe=$OLD; [ $v = new ] && exe=$NEW
+    cd "$ROOT/$v/$c"
+    t0=$(date +%s)
+    mpiexec -n 4 -ppn 4 "$exe" input.wake3d > log.txt 2>&1
+    echo "$v $c exit=$? $(( $(date +%s) - t0 ))s"
+  done
+done
