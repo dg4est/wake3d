@@ -8,7 +8,8 @@ ROOT=$1; STEPS=${2:-60}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CODES="$(cd "$HERE/../../.." && pwd)"
 SETUP="$HERE/../../example/overset2d/setup_case.py"
-ARGS="--dg4est $CODES/dg4est --dg4est-lib $CODES/dg4est/builds/dg4est_release/lib --tioga-lib $CODES/tioga/build"
+DG4EST_LIB=${DG4EST_LIB:-$CODES/dg4est/builds/dg4est_release/lib}  # override to test another dg4est build
+ARGS="--dg4est $CODES/dg4est --dg4est-lib $DG4EST_LIB --tioga-lib $CODES/tioga/build"
 mkdir -p "$ROOT"
 
 python3 "$SETUP" cylinder "$ROOT/cyl" $ARGS --steps $STEPS

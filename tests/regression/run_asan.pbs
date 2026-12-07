@@ -6,11 +6,12 @@
 #PBS -l walltime=00:45:00
 #PBS -j oe
 # Runs the regression cases with a WAKE3D_SANITIZE=ON driver.
-#   qsub -v ROOT=<run root with the cases>,EXE=<asan wake3d.mpi> run_asan.pbs
+#   qsub -v ROOT=<run root with the cases>,EXE=<asan wake3d.mpi>[,SUPP=<lsan.supp>] run_asan.pbs
 # Leak reports are written to <case>/asan.<pid>; frames from libwake.so or
 # wake3d.mpi are the driver's own.
 module restore wake3d
-export ASAN_OPTIONS=detect_leaks=1:log_path=asan:abort_on_error=0
+export ASAN_OPTIONS=detect_leaks=1:log_path=asan:abort_on_error=0:fast_unwind_on_malloc=0
+export LSAN_OPTIONS=suppressions=${SUPP:-$(dirname "$EXE")/../../tests/regression/lsan.supp}
 export UBSAN_OPTIONS=print_stacktrace=1
 for c in cyl cyl_amr cyl_surf vortex; do
   cd "$ROOT/$c"
