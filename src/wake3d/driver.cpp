@@ -22,6 +22,53 @@ std::array<double, N> max_times(const mpi::Comm& comm, std::array<double, N> t) 
   return out;
 }
 
+/**
+ * Phases separated by barriers, timed as the C driver timed them: a phase
+ * starts when every rank has finished the one before, so its time is the
+ * slowest rank's work in it, not time spent waiting for other ranks to
+ * arrive. A rank's wait is the time it spent in the barrier closing a phase:
+ * the time it had no work while slower ranks finished theirs.
+ */
+template <std::size_t N>
+class Phases {
+ public:
+  explicit Phases(const mpi::Comm& comm) : comm_(comm) {
+    comm_.barrier();
+    start_ = mpi::wtime();
+  }
+  /** Collective: ends the current phase. */
+  void end() {
+    const double done = mpi::wtime();
+    comm_.barrier();
+    const double now = mpi::wtime();
+    time_[n_] = now - start_;
+    wait_[n_] = now - done;
+    start_ = now;
+    ++n_;
+  }
+  /** Collective. On the root: each phase's time (max over ranks) and the
+   *  min/max over ranks of the wait. */
+  void reduce(std::array<double, N>& time, std::array<double, N>& wait_min, std::array<double, N>& wait_max) const {
+    std::array<double, 2 * N> in{}, out{};
+    for (std::size_t i = 0; i < N; ++i) {
+      in[i] = time_[i];
+      in[N + i] = wait_[i];
+    }
+    MPI_Reduce(in.data(), out.data(), static_cast<int>(2 * N), MPI_DOUBLE, MPI_MAX, 0, comm_.get());
+    MPI_Reduce(wait_.data(), wait_min.data(), static_cast<int>(N), MPI_DOUBLE, MPI_MIN, 0, comm_.get());
+    for (std::size_t i = 0; i < N; ++i) {
+      time[i] = out[i];
+      wait_max[i] = out[N + i];
+    }
+  }
+
+ private:
+  const mpi::Comm& comm_;
+  double start_ = 0.0;
+  std::size_t n_ = 0;
+  std::array<double, N> time_{}, wait_{};
+};
+
 std::filesystem::file_time_type mtime(const std::filesystem::path& p) {
   std::error_code ec;
   const auto t = std::filesystem::last_write_time(p, ec);
@@ -171,12 +218,13 @@ void Driver::check_input_file() {
 void Driver::refresh_mesh() { overset_->set_mesh(solver_->mesh(cfg_.dim)); }
 
 void Driver::regrid(bool efficient) {
-  const double t1 = mpi::wtime();
-  double t2 = 0.0, t3 = 0.0;
+  // barriers between the phases, as in the C driver: each phase's time is its
+  // own work, not the wait for ranks still busy in the phase before
+  Phases<3> phases(comm_);
   int nquery = 0;
   if (cfg_.regrid_surface) {
     surface_->prepare(overset_->mesh(), overset_->coordinates());
-    t2 = mpi::wtime();
+    phases.end();
     nquery = surface_->run();
   } else {
     const auto xyz = overset_->coordinates();
@@ -186,47 +234,58 @@ void Driver::regrid(bool efficient) {
     } else {
       igbp_->gather_all(xyz);
     }
-    t2 = mpi::wtime();
+    phases.end();
     igbp_->regrid();
   }
-  t3 = mpi::wtime();
+  phases.end();
   refresh_mesh();
   overset_->register_and_connect(false);
-  const double t4 = mpi::wtime();
+  phases.end();
   if (insitu_) insitu_->set_mesh(overset_->mesh(), cfg_.nfield, cfg_.group, cfg_.translation, solver_->name());
 
-  const auto t = max_times<3>(comm_, {t2 - t1, t3 - t2, t4 - t3});
+  std::array<double, 3> t{}, wmin{}, wmax{};
+  phases.reduce(t, wmin, wmax);
   log::line_break();
-  log::info(" [wake3d] REGRID/OVERSET TIMINGS (sec):");
+  log::info(" [wake3d] REGRID/OVERSET TIMINGS (sec):         wait min/max over ranks");
   if (cfg_.regrid_surface) {
-    log::info("          SURFACE: %f", t[0]);
-    log::info("          REGRID:  %f (%d surface queries)", t[1], nquery);
+    log::info("          SURFACE: %f   %f / %f", t[0], wmin[0], wmax[0]);
+    log::info("          REGRID:  %f   %f / %f (%d surface queries)", t[1], wmin[1], wmax[1], nquery);
   } else {
-    log::info("          IGBP:    %f", t[0]);
-    log::info("          REGRID:  %f", t[1]);
+    log::info("          IGBP:    %f   %f / %f", t[0], wmin[0], wmax[0]);
+    log::info("          REGRID:  %f   %f / %f", t[1], wmin[1], wmax[1]);
   }
-  log::info("          OVERSET: %f", t[2]);
+  log::info("          OVERSET: %f   %f / %f", t[2], wmin[2], wmax[2]);
 }
 
 void Driver::reconnect_moving_mesh() {
-  const double t1 = mpi::wtime();
+  Phases<1> phases(comm_);
   overset_->update_coordinates();
   overset_->register_and_connect(false);
-  const auto t = max_times<1>(comm_, {mpi::wtime() - t1});
+  phases.end();
+  std::array<double, 1> t{}, wmin{}, wmax{};
+  phases.reduce(t, wmin, wmax);
   log::info(" [wake3d] MESH MOTION OVERSET: %f (sec)", t[0]);
 }
 
 void Driver::time_step() {
   solver_->real2ghost();
   overset_->data_update();
+  comm_.barrier();  // as in the C driver: every group starts the solve together
 
   const double t1 = mpi::wtime();
   solver_->update(cfg_.time_accurate, cfg_.runtime.ncyc + ncyc_increase_);
-  const double wtime = mpi::wtime() - t1;
+  const double t_done = mpi::wtime();
+  comm_.barrier();  // every group has finished
+  const double wtime = t_done - t1;
+  const double wait = mpi::wtime() - t_done;  // this rank's idle time
 
+  // a group's SOLVER time is its slowest rank's; its WAIT is the time from
+  // that rank finishing to the slowest group finishing (the group's minimum)
   const double group_max = group_comm_.reduce_max_to_root(wtime);
+  const double group_wait = -group_comm_.reduce_max_to_root(-wait);
   if (group_comm_.is_root()) {
-    log::print("   Grp[%4d][%8s] SOLVER: %f", cfg_.group, solver_->name().c_str(), group_max);
+    log::print("   Grp[%4d][%8s] SOLVER: %f   WAIT: %f", cfg_.group, solver_->name().c_str(), group_max,
+               group_wait);
   }
 
   if (!cfg_.runtime.variable_ncyc) return;
@@ -241,6 +300,7 @@ void Driver::time_step() {
 void Driver::time_step_nearbody_move() {
   solver_->real2ghost();
   overset_->data_update();
+  comm_.barrier();
   if (!off_body_group_) solver_->update(true, 0);
 }
 
@@ -250,6 +310,7 @@ void Driver::time_loop() {
   if (!cfg_.restart_counter) output_solution(index);
   insitu_step(index, false);
   ++index;
+  comm_.barrier();
   log::line_break_set();
 
   const double ts = mpi::wtime();
@@ -269,6 +330,7 @@ void Driver::time_loop() {
       reconnect_moving_mesh();
     }
 
+    comm_.barrier();  // as in the C driver: the step ends together on every rank
     const auto t = max_times<1>(comm_, {mpi::wtime() - t1});
     log::line_break();
     log::info(" Step: %d, cpu time (sec): %f", i, t[0]);
