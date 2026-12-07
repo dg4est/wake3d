@@ -18,6 +18,7 @@ class TiogaPlugin;
 class OversetCoupler;
 class IgbpGather;
 class SurfaceRegrid;
+class InsituPlugin;
 
 class Driver {
  public:
@@ -47,6 +48,7 @@ class Driver {
   void regrid(bool efficient);
   void reconnect_moving_mesh();
   void shutdown() noexcept;
+  void insitu_step(int index, bool final_step);
 
   mpi::Comm world_;  ///< MPI_COMM_WORLD (handed to TIOGA)
   mpi::Comm comm_;   ///< a duplicate of world for the driver's own messages
@@ -65,6 +67,7 @@ class Driver {
   std::unique_ptr<OversetCoupler> overset_;
   std::unique_ptr<IgbpGather> igbp_;
   std::unique_ptr<SurfaceRegrid> surface_;
+  std::unique_ptr<InsituPlugin> insitu_;  ///< optional (insitu_so_file:)
 };
 
 }  // namespace wake3d

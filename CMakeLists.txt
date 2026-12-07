@@ -13,6 +13,8 @@ endif()
 option(WAKE3D_SANITIZE "Build with AddressSanitizer + LeakSanitizer + UBSan" OFF)
 option(WAKE3D_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(WAKE3D_BUILD_TESTS "Build unit tests" ON)
+option(WAKE3D_INSITU "Build the in-situ visualization library libwake3d_insitu.so (needs Ascent:
+  -DCMAKE_PREFIX_PATH=<ascent install>)" OFF)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
@@ -21,6 +23,13 @@ set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib")
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON)
 
 find_package(MPI REQUIRED COMPONENTS CXX)
+if(WAKE3D_INSITU)
+  # Ascent's CMake package needs MPI for C too
+  enable_language(C)
+  find_package(MPI REQUIRED COMPONENTS C CXX)
+  find_package(Ascent REQUIRED)
+  message(STATUS "In-situ visualization: Ascent ${ASCENT_VERSION} (${Ascent_DIR})")
+endif()
 
 # Common compile options for every wake3d target.
 add_library(wake3d_options INTERFACE)
@@ -35,6 +44,7 @@ if(WAKE3D_SANITIZE)
   target_link_options(wake3d_options INTERFACE -fsanitize=address,undefined)
 endif()
 
+add_subdirectory(insitu)
 add_subdirectory(src)
 
 if(WAKE3D_BUILD_TESTS)

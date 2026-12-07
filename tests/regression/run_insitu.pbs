@@ -1,0 +1,105 @@
+#!/bin/bash -l
+#PBS -N wake3d-insitu
+#PBS -A WYOM0266
+#PBS -q develop
+#PBS -l select=1:ncpus=8:mpiprocs=8:mem=32GB
+#PBS -l walltime=00:30:00
+#PBS -j oe
+# In-situ visualization test on the 2D cylinder (dg4est high order): the
+# in-situ input file is edited while the simulation runs.
+#   qsub -v ROOT=<run dir>,WAKE=<build dir> run_insitu.pbs
+module restore wake3d
+set -u
+HERE=$WAKE/../tests/regression
+CODES=$(cd "$WAKE/../.." && pwd)
+DG=${DG4EST_LIB:-$CODES/dg4est/builds/dg4est_release/lib}
+rm -rf "$ROOT"; mkdir -p "$ROOT"
+# the library on synthetic meshes, 4 ranks
+mpiexec -n 4 -ppn 4 "$WAKE/bin/wake3d_insitu_lib_tests" "$ROOT/libtest" > "$ROOT/libtest.log" 2>&1
+echo "library tests exit=$?: $(tail -1 "$ROOT/libtest.log")"
+python3 "$WAKE/../example/overset2d/setup_case.py" cylinder "$ROOT" --dg4est "$CODES/dg4est" \
+  --dg4est-lib "$DG" --tioga-lib "$CODES/tioga/build" --steps 400 > /dev/null
+cd "$ROOT"
+echo "insitu_so_file: $WAKE/lib/libwake3d_insitu.so" >> input.wake3d
+
+write() {  # like an editor: write a new file, then rename it over the old one
+  cat > input.insitu.tmp; mv input.insitu.tmp input.insitu
+}
+write <<'IN'
+output_directory: insitu
+variables: density pressure mach velocity iblank
+geometry: volume
+label: field
+frequency: 50
+output: extract image
+image_variable: mach
+geometry: isosurface
+label: pcontour
+variable: pressure
+values: 0.70 0.72
+frequency: 100
+IN
+
+mpiexec -n 4 -ppn 4 "$WAKE/bin/wake3d.mpi" input.wake3d > log.txt 2>&1 &
+run=$!
+at_step() { until grep -q "Time Step: *$1 " log.txt 2>/dev/null || ! kill -0 $run 2>/dev/null; do sleep 0.1; done; }
+
+at_step 100   # add a box clip, field every 100 steps
+write <<'IN'
+output_directory: insitu
+variables: density pressure mach velocity iblank
+geometry: volume
+label: field
+frequency: 100
+output: extract image
+image_variable: mach
+geometry: isosurface
+label: pcontour
+variable: pressure
+values: 0.70 0.72
+frequency: 100
+geometry: box
+label: near
+lo: -1.5 -1.5
+hi: 3 1.5
+frequency: 25
+output: image
+image_variable: pressure
+IN
+at_step 200   # a broken edit, written in place (not renamed)
+cat > input.insitu <<'IN'
+output_directory: insitu
+geometry: volume
+label: field
+frequncy: 100
+IN
+at_step 260   # fixed: threshold and vorticity added
+write <<'IN'
+output_directory: insitu
+variables: density pressure mach velocity iblank
+geometry: volume
+label: field
+frequency: 100
+output: extract image
+image_variable: mach
+geometry: box
+label: near
+lo: -1.5 -1.5
+hi: 3 1.5
+frequency: 25
+output: image
+image_variable: pressure
+geometry: threshold
+label: wake
+variable: mach
+range: 0 0.1
+frequency: 50
+geometry: volume
+label: vort
+variables: vorticity
+frequency: 100
+IN
+wait $run
+echo "wake3d exit=$?"
+grep -a '\[insitu\]\|in-situ' log.txt
+find insitu -type f | sort | sed 's/^/  /'

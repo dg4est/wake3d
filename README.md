@@ -56,11 +56,61 @@ Changes from the C driver:
   `driver_interface_shutdown` at the end of the run, so that the solver frees
   its memory. TIOGA's memory is freed with `tioga_delete_`.
 * `visit_so_file:` is ignored: VisIt Libsim support was removed. In-situ
-  visualization with Ascent (`insitu_so_file:`) is coming in the next stage of
-  the rewrite.
+  visualization now uses Ascent (`insitu_so_file:`, see below).
 * The driver's exchanges between near-body and off-body ranks (IGBP gathers,
   p4est point search) only involve the ranks whose grids overlap, and the
   input file is no longer read or checked by every rank.
+
+## In-situ visualization (Ascent)
+
+`libwake3d_insitu.so` sends every rank's mesh and solution to
+[Ascent](https://github.com/Alpine-DAV/ascent) while the simulation runs, and
+writes slices, isosurfaces, clipped regions and whole volumes as Blueprint
+HDF5 extracts (VisIt's Blueprint reader, ParaView) and as rendered images.
+Build it with Ascent installed (on Derecho:
+`codes/ascent-install/view`, built by spack from `codes/ascent-env`):
+
+```shell
+module restore wake3d
+cmake -S . -B build -DCMAKE_C_COMPILER=mpicc -DCMAKE_CXX_COMPILER=mpicxx \
+      -DWAKE3D_INSITU=ON -DCMAKE_PREFIX_PATH=<ascent install>
+```
+
+and turn it on in `input.wake3d`:
+
+```
+insitu_so_file: <build>/lib/libwake3d_insitu.so
+insitu_input_file: input.insitu      # optional; the default is input.insitu
+```
+
+**All in-situ settings are in their own file**, `input.insitu` (see
+`example/input.insitu`), in the same `key: value` style. The file is checked
+at every time step and re-read when it changes, so geometries can be added,
+removed or changed while the simulation runs; a change is read once the file
+is a second old. An edit with an error is reported with its line number and
+the previous settings are kept (so is a deleted file); a missing file at the
+start means no visualization until it is created.
+
+The settings follow FUN3D's sampling geometries: global settings (output
+directory, `gamma`, overset blanking, high-order refinement, default
+variables), then any number of `geometry: <type>` sections (`volume`,
+`plane`, `isosurface`, `threshold`, `box`, `sphere`, and `actions` for an
+Ascent actions file), each with its own `frequency` (`-1`: last step only),
+step range, variables and outputs. Every geometry runs as its own Ascent
+execution, so one that fails or finds nothing (a contour value outside the
+field) does not stop the others. Visualization errors never stop the
+simulation.
+
+Variables: the conservative variables (`density`, `momentum`, `energy`),
+`velocity`, `pressure`, `mach`, `iblank`, `vorticity` and `qcriterion`
+(computed by Ascent), and the solver's raw fields `field0`, `field1`, ...
+Overset hole cells (and, with `blanking: hole_fringe`, fringe cells) are left
+out. High-order cells (dg4est) are sampled at uniformly spaced points of
+their natural coordinates through the solver's `create_donor_frac` callback
+and split into linear sub-cells (`high_order_refinement`, default the
+polynomial degree).
+
+The C interface is `insitu/include/wake3d_insitu.h`.
 
 ### Regression tests
 

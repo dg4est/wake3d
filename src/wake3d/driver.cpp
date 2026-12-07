@@ -4,6 +4,7 @@
 #include <system_error>
 
 #include "wake3d/igbp.hpp"
+#include "wake3d/insitu_plugin.hpp"
 #include "wake3d/log.hpp"
 #include "wake3d/overset.hpp"
 #include "wake3d/solver_plugin.hpp"
@@ -39,8 +40,10 @@ Driver::Driver(int argc, char** argv) : world_(mpi::Comm::world()) {
 Driver::~Driver() { shutdown(); }
 
 void Driver::shutdown() noexcept {
-  // TIOGA keeps pointers into the coupler's arrays and the solvers' memory:
-  // free it first, then the solvers, then close the libraries
+  // the visualization and TIOGA keep pointers into the coupler's arrays and
+  // the solvers' memory: free them first, then the solvers, then close the
+  // libraries
+  insitu_.reset();
   surface_.reset();
   igbp_.reset();
   if (tioga_) tioga_->destroy();
@@ -55,9 +58,6 @@ void Driver::initialize(const std::filesystem::path& input) {
   cfg_ = Config::load(in, input, world_.rank(), world_.size());
   if (comm_.is_root()) input_mtime_ = mtime(cfg_.input_file);
   cfg_.print_options();
-  if (!cfg_.insitu_lib.empty()) {
-    log::warn("insitu_so_file: in-situ visualization is not available in this version yet; ignored");
-  }
 
   group_comm_ = world_.split(cfg_.group, world_.rank());
   off_body_group_ = (cfg_.off_body_group == cfg_.group);
@@ -67,6 +67,7 @@ void Driver::initialize(const std::filesystem::path& input) {
 
   solver_ = std::make_unique<SolverPlugin>(cfg_.solver_lib());
   tioga_ = std::make_unique<TiogaPlugin>(cfg_.tioga_lib);
+  if (!cfg_.insitu_lib.empty()) insitu_ = std::make_unique<InsituPlugin>(cfg_.insitu_lib, comm_, cfg_.insitu_input);
 
   // each group runs in its own directory (group0, group1, ...)
   const auto dir = log::format("group%d", cfg_.group);
@@ -145,6 +146,11 @@ void Driver::output_solution(int index) {
   }
 }
 
+void Driver::insitu_step(int index, bool final_step) {
+  if (!insitu_) return;
+  insitu_->execute(index, final_step);
+}
+
 void Driver::check_input_file() {
   int changed = 0;
   if (comm_.is_root()) {
@@ -187,6 +193,7 @@ void Driver::regrid(bool efficient) {
   refresh_mesh();
   overset_->register_and_connect(false);
   const double t4 = mpi::wtime();
+  if (insitu_) insitu_->set_mesh(overset_->mesh(), cfg_.nfield, cfg_.group, cfg_.translation, solver_->name());
 
   const auto t = max_times<3>(comm_, {t2 - t1, t3 - t2, t4 - t3});
   log::line_break();
@@ -241,6 +248,7 @@ void Driver::time_loop() {
   int index = cfg_.restart_counter;
   log::line_break();
   if (!cfg_.restart_counter) output_solution(index);
+  insitu_step(index, false);
   ++index;
   log::line_break_set();
 
@@ -253,6 +261,7 @@ void Driver::time_loop() {
     time_step();
 
     if (i % cfg_.runtime.plot_interval == 0) output_solution(index);
+    insitu_step(index, i == cfg_.runtime.number_time_steps);
 
     if (i % cfg_.runtime.regrid_interval == 0) {
       regrid(true);  // also refreshes the coordinates and the connectivity
@@ -273,11 +282,13 @@ void Driver::time_loop() {
 
 void Driver::spin_test() {
   int index = 0;
-  output_solution(index++);
+  output_solution(index);
+  insitu_step(index++, false);
   for (int i = 1; i <= cfg_.runtime.number_time_steps && i < kNever; ++i, ++index) {
     log::info(" [wake3d] Time step: %d", i);
     time_step_nearbody_move();
     if (i % cfg_.runtime.plot_interval == 0) output_solution(index);
+    insitu_step(index, i == cfg_.runtime.number_time_steps);
     if (i % cfg_.runtime.regrid_interval == 0) {
       regrid(true);
     } else if (cfg_.mesh_motion) {
