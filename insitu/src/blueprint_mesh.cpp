@@ -362,6 +362,15 @@ long BlueprintMesh::build(conduit::Node& out, const Settings& s, const std::set<
       n["association"] = "element";
       n["topology"] = "mesh";
       n["values"].set_external(iblank_);
+    } else if (name == "group" || name == "rank") {
+      // the cell's wake3d group (which solver mesh) or MPI rank: Ascent
+      // renumbers the domains of extracts, so this is the way to tell them apart
+      auto& v = name == "group" ? group_ : rank_;
+      v.assign(iblank_.size(), name == "group" ? m_.group : domain);
+      auto& n = out["fields/" + name];
+      n["association"] = "element";
+      n["topology"] = "mesh";
+      n["values"].set_external(v);
     } else if (name.rfind("field", 0) == 0) {
       strided(field(name)["values"], std::stoi(name.substr(5)));
     }

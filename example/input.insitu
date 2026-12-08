@@ -23,8 +23,10 @@ high_order_refinement: 0      # high-order cells: sub-cells per edge (0: the
 variables: density velocity pressure mach   # default list of every geometry
 
 # Variables: density, momentum, energy (the solver's conservative variables),
-# velocity, pressure, mach, iblank, vorticity, qcriterion (computed by Ascent
-# from velocity), field0, field1, ... (the solver's raw fields).
+# velocity, pressure, mach, iblank (cell: 1 field, -1 fringe, 0 hole), group
+# and rank (the wake3d group and MPI rank of each cell), vorticity, qcriterion
+# (computed by Ascent from velocity), field0, field1, ... (the solver's raw
+# fields).
 
 # ----- geometries ----------------------------------------------------------- #
 # Keys of every geometry:

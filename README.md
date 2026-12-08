@@ -102,8 +102,10 @@ field) does not stop the others. Visualization errors never stop the
 simulation.
 
 Variables: the conservative variables (`density`, `momentum`, `energy`),
-`velocity`, `pressure`, `mach`, `iblank`, `vorticity` and `qcriterion`
-(computed by Ascent), and the solver's raw fields `field0`, `field1`, ...
+`velocity`, `pressure`, `mach`, `iblank` (per cell: 1 field, -1 fringe, 0
+hole), `group` and `rank` (the wake3d group and MPI rank of each cell: Ascent
+renumbers the domains it writes), `vorticity` and `qcriterion` (computed by
+Ascent), and the solver's raw fields `field0`, `field1`, ...
 Overset hole cells (and, with `blanking: hole_fringe`, fringe cells) are left
 out. High-order cells (dg4est) are sampled at uniformly spaced points of
 their natural coordinates through the solver's `create_donor_frac` callback

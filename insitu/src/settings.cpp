@@ -115,7 +115,7 @@ class Parser {
   }
 
   std::string known_list() const {
-    std::string s = " (density, momentum, energy, velocity, pressure, mach, iblank, vorticity, qcriterion, field0";
+    std::string s = " (density, momentum, energy, velocity, pressure, mach, iblank, group, rank, vorticity, qcriterion, field0";
     if (nfield_ > 1) s += "..field" + std::to_string(nfield_ - 1);
     return s + ")";
   }
@@ -342,7 +342,8 @@ bool is_vector_variable(std::string_view n) { return n == "velocity" || n == "mo
 
 bool is_known_variable(std::string_view n, int nfield) {
   static const std::set<std::string_view> known = {"density",  "momentum", "energy",    "velocity", "pressure",
-                                                   "mach",     "iblank",   "vorticity", "qcriterion"};
+                                                   "mach",     "iblank",   "vorticity", "qcriterion",
+                                                   "group",    "rank"};
   if (known.count(n)) return true;
   if (n.size() > 5 && n.substr(0, 5) == "field") {
     const auto num = n.substr(5);

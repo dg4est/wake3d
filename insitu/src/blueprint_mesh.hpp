@@ -66,7 +66,7 @@ class BlueprintMesh {
   std::vector<double> x_, y_, z_, q_;
   std::vector<double> velocity_, pressure_, mach_;
   std::deque<std::vector<double>> copies_;  ///< solver fields, contiguous (deque: never moved)
-  std::vector<int> conn_, shapes_, sizes_, offsets_, iblank_;
+  std::vector<int> conn_, shapes_, sizes_, offsets_, iblank_, group_, rank_;
 };
 
 }  // namespace wake3d::insitu
