@@ -195,7 +195,13 @@ void Driver::output_solution(int index) {
 
 void Driver::insitu_step(int index, bool final_step) {
   if (!insitu_) return;
+  Phases<1> phases(comm_);
   insitu_->execute(index, final_step);
+  phases.end();
+  std::array<double, 1> t{}, wmin{}, wmax{};
+  phases.reduce(t, wmin, wmax);
+  insitu_time_ += t[0];
+  log::info(" [wake3d] INSITU:  %f   %f / %f (sec, wait min/max over ranks)", t[0], wmin[0], wmax[0]);
 }
 
 void Driver::check_input_file() {
@@ -220,7 +226,7 @@ void Driver::refresh_mesh() { overset_->set_mesh(solver_->mesh(cfg_.dim)); }
 void Driver::regrid(bool efficient) {
   // barriers between the phases, as in the C driver: each phase's time is its
   // own work, not the wait for ranks still busy in the phase before
-  Phases<3> phases(comm_);
+  Phases<4> phases(comm_);
   int nquery = 0;
   if (cfg_.regrid_surface) {
     surface_->prepare(overset_->mesh(), overset_->coordinates());
@@ -242,9 +248,11 @@ void Driver::regrid(bool efficient) {
   overset_->register_and_connect(false);
   phases.end();
   if (insitu_) insitu_->set_mesh(overset_->mesh(), cfg_.nfield, cfg_.group, cfg_.translation, solver_->name());
+  phases.end();
 
-  std::array<double, 3> t{}, wmin{}, wmax{};
+  std::array<double, 4> t{}, wmin{}, wmax{};
   phases.reduce(t, wmin, wmax);
+  if (insitu_) insitu_time_ += t[3];
   log::line_break();
   log::info(" [wake3d] REGRID/OVERSET TIMINGS (sec):         wait min/max over ranks");
   if (cfg_.regrid_surface) {
@@ -255,6 +263,7 @@ void Driver::regrid(bool efficient) {
     log::info("          REGRID:  %f   %f / %f", t[1], wmin[1], wmax[1]);
   }
   log::info("          OVERSET: %f   %f / %f", t[2], wmin[2], wmax[2]);
+  if (insitu_) log::info("          INSITU:  %f   %f / %f (in-situ mesh)", t[3], wmin[3], wmax[3]);
 }
 
 void Driver::reconnect_moving_mesh() {
@@ -339,6 +348,10 @@ void Driver::time_loop() {
   const auto t = max_times<1>(comm_, {mpi::wtime() - ts});
   log::info(" [wake3d] Time-stepping runtime (%d steps): %f sec (%f hrs)", cfg_.runtime.number_time_steps,
             t[0], t[0] / 3600.0);
+  if (insitu_) {
+    log::info(" [wake3d] In-situ visualization: %f sec (%.1f%% of time stepping)", insitu_time_,
+              t[0] > 0.0 ? 100.0 * insitu_time_ / t[0] : 0.0);
+  }
   output_solution(index);
 }
 

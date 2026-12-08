@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -50,6 +51,7 @@ struct Mesh {
   std::vector<int> conn, iblank, iblank_cell;
 };
 Mesh g_mesh;
+constexpr int kGroup = 3;  // the wake3d group of the synthetic mesh
 double g_x0 = 0.0;  // this rank's x offset
 
 void build_mesh(int rank) {
@@ -100,6 +102,7 @@ wake3d_insitu_mesh mesh_view(bool high_order) {
   v.dim = 2;
   v.nfield = nf;
   v.solver_name = "synthetic";
+  v.group = kGroup;
   v.nnode = (nx + 1) * (ny + 1);
   v.xyz = g_mesh.xyz.data();
   v.translation[1] = 0.5;
@@ -162,7 +165,7 @@ int main(int argc, char** argv) {
 
   write_file(input,
              "output_directory: viz\n"
-             "variables: density pressure mach velocity iblank\n"
+             "variables: density pressure mach velocity iblank group rank\n"
              "geometry: volume\nlabel: field\nfrequency: 1\noutput: extract image\nimage_variable: density\n"
              "geometry: box\nlabel: clip\nlo: 0.25 0.6\nhi: 0.75 1.2\nfrequency: 2\n"
              "geometry: threshold\nlabel: fast\nvariable: mach\nrange: 0.45 1\nfrequency: 1\n"
@@ -202,6 +205,22 @@ int main(int argc, char** argv) {
       CHECK(std::hypot(x - 0.5, y - 1.0) >= 0.3 - 0.02);
     });
     CHECK(ndisk > 0);
+    // group and rank: per cell; every domain's cells lie in its rank's strip
+    // x in [rank, rank + 1] (the domain ids of the files are renumbered)
+    conduit::Node mesh;
+    conduit::relay::io::blueprint::read_mesh((out / "field" / "field.cycle_000000.root").string(), mesh);
+    std::set<int> ranks;
+    for (conduit::index_t d = 0; d < mesh.number_of_children(); ++d) {
+      const auto& dom = mesh.child(d);
+      const conduit::Node g = dom["fields/group/values"], r = dom["fields/rank/values"];
+      const conduit::int32_array ga = g.value(), ra = r.value();
+      CHECK(ga.number_of_elements() > 0);
+      for (conduit::index_t i = 0; i < ga.number_of_elements(); ++i) CHECK(ga[i] == kGroup && ra[i] == ra[0]);
+      ranks.insert(ra[0]);
+      const conduit::float64_array x = dom["coordsets/coords/values/x"].value();
+      for (conduit::index_t i = 0; i < x.number_of_elements(); ++i) CHECK(x[i] >= ra[0] - 1e-9 && x[i] <= ra[0] + 1 + 1e-9);
+    }
+    CHECK(static_cast<int>(ranks.size()) == size);
   }
 
   // high order (p = 1 cells, refined 2x2)
