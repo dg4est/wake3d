@@ -61,6 +61,7 @@ class Driver {
   bool atm_group_ = false;
   bool atm_mode_ = false;
   int ncyc_increase_ = 0;
+  double insitu_time_ = 0.0;  ///< in-situ visualization time of the run (root)
 
   std::unique_ptr<SolverPlugin> solver_;
   std::unique_ptr<TiogaPlugin> tioga_;
