@@ -54,6 +54,16 @@ class TiogaPlugin {
   void compute_mappings() const { compute_mappings_(); }
   void map_data(int id, double* from, double* to, int nvar) const;
 
+  // sliding interfaces (optional in TIOGA)
+  bool has_sliding() const { return register_sliding_ != nullptr; }
+  /** One side of sliding interface \p iface (1-based): \p nodes are 1-based.
+   *  mode 0 abutting, 1 overlap. */
+  void register_sliding_interface(int iface, int side, int master, int mode, int layers, int nnodes,
+                                  int* nodes) const;
+  /** Band nodes of the last connectivity and those no donor served, over all
+   *  ranks; false if TIOGA cannot tell. */
+  bool sliding_band_count(int& nband, int& nunserved) const;
+
  private:
   using InitFn = void(MPI_Comm);
   using InitDimFn = void(MPI_Comm, int*);
@@ -67,6 +77,8 @@ class TiogaPlugin {
   using CouplingMeshFn = void(int*, int*, int*, double*, int*, ...);
   using DefineMappingFn = void(int*, int*, int*, int*, int*);
   using MapDataFn = void(int*, double*, double*, int*, char*);
+  using RegisterSlidingFn = void(int*, int*, int*, int*, int*, int*, int*);
+  using BandCountFn = void(int*, int*);
 
   SharedLibrary lib_;
   bool initialized_ = false;
@@ -88,6 +100,8 @@ class TiogaPlugin {
   DefineMappingFn* define_mapping_ = nullptr;
   VoidFn* compute_mappings_ = nullptr;
   MapDataFn* map_data_ = nullptr;
+  RegisterSlidingFn* register_sliding_ = nullptr;
+  BandCountFn* band_count_ = nullptr;
 };
 
 }  // namespace wake3d

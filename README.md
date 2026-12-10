@@ -175,6 +175,51 @@ python3 example/overset2d/setup_case.py cylinder run_cyl --dg4est <dg4est source
 cd run_cyl && mpiexec -n 4 <wake3d.mpi> input.wake3d
 ```
 
+## Sliding interfaces
+
+A sliding interface joins two near-body bodies that move against each other
+while the run evolves, such as a wind turbine blade pitching in its hub. It
+needs a TIOGA with `tioga_register_sliding_interface_`. The two bodies are
+treated as one body for hole cutting, so walls that are open where the bodies
+meet (the blade root, the hub socket) still cut the off-body grid.
+
+Each interface is one line in `input.wake3d`:
+
+```
+number_sliding_interfaces: 1
+# mode    layers master  group body boundary   group body boundary
+sliding0: overlap 1      1       1     3    1          2     1    3   # blade 3 root | hub socket 3
+```
+
+* `abutting`: the bodies meet at the interface and do not interpolate from
+  each other there. (TIOGA does not yet transfer the solution across an
+  abutting interface: the solver must do it.)
+* `overlap`: each body reaches a little past the interface. Its interface nodes,
+  and `layers - 1` node layers inside them, become receptors (iblank -1) served
+  only by the other body, through the usual data update; no solver change is
+  needed.
+* `master`: the side (1 or 2) whose surface is the reference for the transfer.
+* Each side names a body by its group, its body tag in that group's solver, and
+  the solver's id of the sliding boundary, so replicated blades and a hub with
+  one socket per blade can be paired.
+
+The solver reports its sliding boundaries with two optional calls:
+
+```c
+/* the number of sliding boundaries on this rank */
+void driver_interface_get_sliding_count(int *nsets);
+/* boundary k = 1..nsets: its id in the solver's mesh and its nodes on this
+ * rank (1-based; nnodes may be 0) */
+void driver_interface_get_sliding_nodes(int *k, int *id, int *nnodes, int **nodes);
+```
+
+A side that no rank reports nodes for stops the run. With `mesh_motion: 1` the
+connectivity, and the band receptors with it, is recomputed after every step;
+band nodes that find no donor are reported. The driver tests in
+`tests/sliding` run a fake solver (`tests/fake_solver.cpp`: a sphere split into
+a pitching blade half and a hub half in a background grid) through the driver;
+configure with `-DWAKE3D_TEST_TIOGA_LIB=<libtioga.so>` to build them.
+
 ## Off-body refinement around the near-body surfaces
 
 By default the off-body solver refines its grid around the inter-grid boundary

@@ -42,6 +42,21 @@ struct RuntimeOptions {
   int overset_verbose = 0;      ///< overset_mask bits
 };
 
+/** A sliding interface between two bodies, each named by its group, its body
+ *  tag in that group's solver and the solver's id of the sliding boundary. */
+enum class SlidingMode : int { Abutting = 0, Overlap = 1 };
+struct SlidingSideSpec {
+  int group = -1;
+  int body = 0;
+  int id = 0;
+};
+struct SlidingInterfaceSpec {
+  SlidingMode mode = SlidingMode::Overlap;
+  int layers = 1;  ///< band receptor layers on each side (overlap mode)
+  int master = 1;  ///< master side (1 or 2)
+  std::array<SlidingSideSpec, 2> side{};
+};
+
 struct GroupSpec {
   int solver_id = 0;
   int nprocs = 0;
@@ -68,6 +83,7 @@ struct Config {
   bool solver_shutdown = true;  ///< call driver_interface_shutdown at the end, if the solver has it
 
   RuntimeOptions runtime;
+  std::vector<SlidingInterfaceSpec> sliding;  ///< number_sliding_interfaces, sliding0, sliding1, ...
 
   /** This rank's group and its per-group options. */
   int group = -1;

@@ -111,6 +111,47 @@ void test_config() {
   (void)in2;
 }
 
+void test_sliding_config() {
+  using wake3d::Config;
+  using wake3d::InputFile;
+  using wake3d::SlidingMode;
+  const std::string text =
+      "number_groups: 3\n"
+      "number_solver_so_files: 1\n"
+      "group0: 0 1\n"
+      "group1: 0 1\n"
+      "group2: 0 1\n"
+      "so0: liba.so\n"
+      "tioga_so_file: libtioga.so\n";
+  auto load = [&](const std::string& extra) {
+    return Config::load(InputFile::parse(text + extra, "cfg"), "input.wake3d", 0, 3);
+  };
+  CHECK(load("").sliding.empty());
+  const Config c = load(
+      "number_sliding_interfaces: 2\n"
+      "sliding0: overlap 2 1  1 3 1  2 1 3   # blade 3 root in hub socket 3\n"
+      "sliding1: abutting 1 2  1 4 1  2 1 4\n");
+  CHECK(c.sliding.size() == 2);
+  CHECK(c.sliding[0].mode == SlidingMode::Overlap && c.sliding[0].layers == 2 && c.sliding[0].master == 1);
+  CHECK(c.sliding[0].side[0].group == 1 && c.sliding[0].side[0].body == 3 && c.sliding[0].side[0].id == 1);
+  CHECK(c.sliding[0].side[1].group == 2 && c.sliding[0].side[1].body == 1 && c.sliding[0].side[1].id == 3);
+  CHECK(c.sliding[1].mode == SlidingMode::Abutting && c.sliding[1].master == 2);
+  // numeric modes
+  CHECK(load("number_sliding_interfaces: 1\nsliding0: 1 1 1 1 1 1 2 1 1\n").sliding[0].mode == SlidingMode::Overlap);
+  // errors
+  CHECK(throws([&] { (void)load("number_sliding_interfaces: 1\n"); }));                                 // missing line
+  CHECK(throws([&] { (void)load("number_sliding_interfaces: 1\nsliding0: overlap 1 1 1 1 1 2 1\n"); }));  // short
+  CHECK(throws([&] { (void)load("number_sliding_interfaces: 1\nsliding0: overlap 1 1 1 1 1 2 1 1 9\n"); }));  // long
+  CHECK(throws([&] { (void)load("number_sliding_interfaces: 1\nsliding0: glued 1 1 1 1 1 2 1 1\n"); }));
+  CHECK(throws([&] { (void)load("number_sliding_interfaces: 1\nsliding0: overlap 0 1 1 1 1 2 1 1\n"); }));  // layers
+  CHECK(throws([&] { (void)load("number_sliding_interfaces: 1\nsliding0: overlap 1 3 1 1 1 2 1 1\n"); }));  // master
+  CHECK(throws([&] { (void)load("number_sliding_interfaces: 1\nsliding0: overlap 1 1 1 1 1 3 1 1\n"); }));  // group
+  CHECK(throws([&] { (void)load("number_sliding_interfaces: 1\nsliding0: overlap 1 1 1 0 1 2 1 1\n"); }));  // body
+  CHECK(throws([&] { (void)load("number_sliding_interfaces: 1\nsliding0: overlap 1 1 1 1 1 1 1 2\n"); }));  // same body
+  // abutting faces of one body are allowed (a periodic-like seam in one mesh)
+  CHECK(load("number_sliding_interfaces: 1\nsliding0: abutting 1 1 1 1 1 1 1 2\n").sliding.size() == 1);
+}
+
 void test_cell_faces() {
   using namespace wake3d;
   CHECK(cell_type_from_vertices(2, 3) == CellType::Tri);
@@ -182,6 +223,7 @@ int main() {
   wake3d::log::set_rank(1);  // keep root-only warnings quiet
   test_input_parsing();
   test_config();
+  test_sliding_config();
   test_cell_faces();
   test_surface_2d();
   test_surface_3d();

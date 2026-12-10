@@ -19,3 +19,22 @@ if(WAKE3D_INSITU)
   add_test(NAME insitu_lib COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
            $<TARGET_FILE:wake3d_insitu_lib_tests> ${CMAKE_CURRENT_BINARY_DIR}/insitu_lib_test)
 endif()
+
+# Sliding interfaces through the driver: a fake solver library (a split sphere:
+# background, blade half, hub half) against a TIOGA with sliding interfaces.
+add_library(wake3d_fake_solver MODULE fake_solver.cpp)
+target_link_libraries(wake3d_fake_solver PRIVATE MPI::MPI_CXX)
+set(WAKE3D_TEST_TIOGA_LIB "" CACHE FILEPATH "libtioga.so with sliding interfaces, for the driver sliding tests")
+if(WAKE3D_TEST_TIOGA_LIB)
+  set(run_case ${CMAKE_CURRENT_SOURCE_DIR}/sliding/run_case.sh $<TARGET_FILE:wake3d.mpi>
+      $<TARGET_FILE:wake3d_fake_solver> ${WAKE3D_TEST_TIOGA_LIB} ${MPIEXEC_EXECUTABLE})
+  add_test(NAME sliding_overlap COMMAND ${run_case} ${CMAKE_CURRENT_BINARY_DIR}/sliding_overlap overlap 1)
+  add_test(NAME sliding_abutting COMMAND ${run_case} ${CMAKE_CURRENT_BINARY_DIR}/sliding_abutting abutting 0)
+  # an interface naming a boundary the solver does not have stops the run
+  add_test(NAME sliding_missing_boundary
+           COMMAND ${run_case} ${CMAKE_CURRENT_BINARY_DIR}/sliding_missing overlap 1 2)
+  set_tests_properties(sliding_overlap sliding_abutting PROPERTIES PASS_REGULAR_EXPRESSION
+                       "fake solver 2: [0-9]+ steps checked.*OK" FAIL_REGULAR_EXPRESSION "FAILED|[Ee]rror:|ERROR|Abort")
+  set_tests_properties(sliding_missing_boundary PROPERTIES PASS_REGULAR_EXPRESSION
+                       "no solver reports nodes for boundary 2 of body 1 in group 2")
+endif()

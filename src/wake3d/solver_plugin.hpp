@@ -36,6 +36,8 @@ class SolverPlugin {
   using PointInclusionFn = void(int*, double*, int*);
   using BoundingBoxFn = void(int*, double*, double*, int*);
   using BasisFn = void(int*, int*, double*, double*, double*);
+  using SlidingCountFn = void(int*);
+  using SlidingNodesFn = void(int*, int*, int*, int**);
 
   SolverPlugin() = default;
   /** Loads the library and its functions; throws if a required one is missing. */
@@ -54,8 +56,9 @@ class SolverPlugin {
   int dimension() const;
   bool has_mesh_interface() const { return get_mesh_ != nullptr; }
 
-  /** Asks the solver for its mesh and solution pointers. Throws on a cell
-   *  block whose vertex count is not a cell type of \p dim. */
+  /** Asks the solver for its mesh and solution pointers, and its sliding
+   *  boundaries if it has driver_interface_get_sliding_count/_nodes. Throws on
+   *  a cell block whose vertex count is not a cell type of \p dim. */
   MeshView mesh(int dim) const;
 
   // ---- optional (no-ops when the solver lacks them) ----
@@ -77,6 +80,7 @@ class SolverPlugin {
  private:
   MeshView mesh_legacy() const;
   MeshView mesh_by_blocks(int dim) const;
+  void add_sliding(MeshView& m) const;
 
   SharedLibrary lib_;
   InitGroupMpiFn* init_mpi_ = nullptr;
@@ -97,6 +101,8 @@ class SolverPlugin {
   SurfaceRegridFn* surface_regrid_ = nullptr;
   PointInclusionFn* point_inclusion_ = nullptr;
   BoundingBoxFn* bbox_ = nullptr;
+  SlidingCountFn* sliding_count_ = nullptr;
+  SlidingNodesFn* sliding_nodes_ = nullptr;
   BasisFn* basis_ = nullptr;
   VoidFn* shutdown_ = nullptr;
 };

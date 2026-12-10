@@ -159,6 +159,8 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.high_order_group = mesh.is_high_order();
   s.high_order_mode = comm_.any(s.high_order_group);
   s.receptor_only = cfg_.receptor_only;
+  s.group = cfg_.group;
+  s.sliding = cfg_.sliding;
   overset_ = std::make_unique<OversetCoupler>(comm_, *tioga_, *solver_, s);
   overset_->set_mesh(mesh);
 

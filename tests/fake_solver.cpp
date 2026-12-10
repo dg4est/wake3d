@@ -1,0 +1,320 @@
+/**
+ * \file   fake_solver.cpp
+ * \brief  A stand-in solver library for driver tests of sliding interfaces.
+ *
+ * Each group reads fake_solver.input in its directory and builds one of:
+ *   background  a Cartesian block [-2,2]^3, 24^3 cells, split in x over the ranks
+ *   blade       the upper half (z >= 0) of a cubed-sphere shell (wall r = 0.5,
+ *               overset boundary r = 1.2), 16 cells per cube face, 8 radial
+ *   hub         the lower half, 20 cells per cube face
+ * The halves reach `rows` cell rows past z = 0 (0: they abut). Their cut edges
+ * are sliding boundary 1. Every unsteady update spins both halves about x by
+ * `spin` radians and pitches the blade about its own z axis to
+ * pitch_amplitude * sin(2 * spin angle).
+ *
+ * The solution has 5 fields: field 0 is linear in x (exact at every receptor),
+ * field 1 adds this group's offset (background 0, blade 100, hub 200), so a
+ * receptor shows which group served it. Each update first checks the values
+ * the driver's data update brought (receptors exact; band receptors served by
+ * the other half only; background cut inside the sphere; no holes in the
+ * halves; interface nodes receptors in overlap mode, field nodes when abutting),
+ * then moves the mesh and resets the solution. driver_interface_shutdown
+ * reports and aborts the run if any check failed.
+ */
+#include <mpi.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kWall = 0.5, kOuter = 1.2;
+constexpr int kNfield = 5, kNr = 8;
+enum Kind { Background, Blade, Hub };
+
+struct State {
+  MPI_Comm comm = MPI_COMM_NULL;
+  int rank = 0, size = 1;
+  Kind kind = Background;
+  bool overlap = true;
+  int rows = 1;
+  double spin = 0.3, pitchAmplitude = 30 * kPi / 180;
+  int step = 0;
+
+  std::vector<double> x0, xyz, soln;
+  std::vector<int> hex, iblank, wall, outer, sliding, layer, row;
+  int failures = 0, checkedSteps = 0;
+  double worstError = 0;
+  long long bandChecked = 0;
+} S;
+
+double field(const double* x) { return x[0] + 2 * x[1] + 3 * x[2]; }
+double offset() { return S.kind == Blade ? 100.0 : S.kind == Hub ? 200.0 : 0.0; }
+
+double hexVolume(const std::vector<double>& x, const int* c) {
+  const double* p0 = &x[3 * (c[0] - 1)];
+  double e[3][3];
+  const int other[3] = {1, 3, 4};
+  for (int k = 0; k < 3; k++)
+    for (int d = 0; d < 3; d++) e[k][d] = x[3 * (c[other[k]] - 1) + d] - p0[d];
+  return e[0][0] * (e[1][1] * e[2][2] - e[1][2] * e[2][1]) - e[0][1] * (e[1][0] * e[2][2] - e[1][2] * e[2][0]) +
+         e[0][2] * (e[1][0] * e[2][1] - e[1][1] * e[2][0]);
+}
+
+void buildBackground() {
+  const int n = 24, i0 = (S.rank * n) / S.size, i1 = ((S.rank + 1) * n) / S.size, ni = i1 - i0;
+  auto id = [&](int i, int j, int k) { return 1 + (i - i0) + (ni + 1) * (j + (n + 1) * k); };
+  for (int k = 0; k <= n; k++)
+    for (int j = 0; j <= n; j++)
+      for (int i = i0; i <= i1; i++) {
+        S.x0.push_back(-2 + 4.0 * i / n);
+        S.x0.push_back(-2 + 4.0 * j / n);
+        S.x0.push_back(-2 + 4.0 * k / n);
+        S.layer.push_back(-1);
+        S.row.push_back(0);
+      }
+  for (int k = 0; k < n; k++)
+    for (int j = 0; j < n; j++)
+      for (int i = i0; i < i1; i++) {
+        const int c[8] = {id(i, j, k),     id(i + 1, j, k),     id(i + 1, j + 1, k),     id(i, j + 1, k),
+                          id(i, j, k + 1), id(i + 1, j, k + 1), id(i + 1, j + 1, k + 1), id(i, j + 1, k + 1)};
+        S.hex.insert(S.hex.end(), c, c + 8);
+      }
+}
+
+/** Cube faces of one half (0 the cap, 1..4 the sides), face f on rank f % size. */
+void buildHalf(bool upper, int nu) {
+  const double db = 2.0 / nu;
+  for (int f = 0; f < 5; f++) {
+    if (f % S.size != S.rank) continue;
+    double nrm[3] = {0, 0, 0}, ta[3] = {0, 0, 0}, tb[3] = {0, 0, 0};
+    double b0 = -1, b1 = 1;
+    int nb = nu;
+    if (f == 0) {
+      nrm[2] = upper ? 1 : -1;
+      ta[0] = 1, tb[1] = 1;
+    } else {
+      nrm[0] = std::round(std::cos(kPi / 2 * (f - 1)));
+      nrm[1] = std::round(std::sin(kPi / 2 * (f - 1)));
+      ta[0] = -nrm[1], ta[1] = nrm[0], tb[2] = 1;
+      nb = nu / 2 + S.rows;
+      if (upper) b0 = -S.rows * db;
+      else b1 = S.rows * db;
+    }
+    const int base = static_cast<int>(S.x0.size() / 3);
+    auto id = [&](int i, int j, int k) { return base + 1 + i + (nu + 1) * (j + (nb + 1) * k); };
+    for (int k = 0; k <= kNr; k++)
+      for (int j = 0; j <= nb; j++)
+        for (int i = 0; i <= nu; i++) {
+          const double a = -1 + 2.0 * i / nu, b = b0 + (b1 - b0) * j / nb;
+          double c[3];
+          for (int d = 0; d < 3; d++) c[d] = nrm[d] + a * ta[d] + b * tb[d];
+          const double len = std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+          const double r = kWall + (kOuter - kWall) * k / kNr;
+          for (int d = 0; d < 3; d++) S.x0.push_back(r * c[d] / len);
+          const int node = id(i, j, k);
+          if (k == 0) S.wall.push_back(node);
+          if (k == kNr) S.outer.push_back(node);
+          const bool cut = f > 0 && (upper ? j == 0 : j == nb);
+          if (cut) S.sliding.push_back(node);
+          S.layer.push_back(k);
+          S.row.push_back(cut ? 1 : 0);
+        }
+    for (int k = 0; k < kNr; k++)
+      for (int j = 0; j < nb; j++)
+        for (int i = 0; i < nu; i++) {
+          int c[8] = {id(i, j, k),     id(i + 1, j, k),     id(i + 1, j + 1, k),     id(i, j + 1, k),
+                      id(i, j, k + 1), id(i + 1, j, k + 1), id(i + 1, j + 1, k + 1), id(i, j + 1, k + 1)};
+          if (hexVolume(S.x0, c) < 0) {
+            std::swap(c[1], c[3]);
+            std::swap(c[5], c[7]);
+          }
+          S.hex.insert(S.hex.end(), c, c + 8);
+        }
+  }
+}
+
+void move() {
+  const double spin = S.spin * S.step;
+  const double pitch = S.kind == Blade ? S.pitchAmplitude * std::sin(2 * spin) : 0.0;
+  const double cs = std::cos(spin), ss = std::sin(spin), cp = std::cos(pitch), sp = std::sin(pitch);
+  const size_t n = S.x0.size() / 3;
+  for (size_t i = 0; i < n; i++) {
+    const double* p = &S.x0[3 * i];
+    double* x = &S.xyz[3 * i];
+    if (S.kind == Background) {
+      x[0] = p[0], x[1] = p[1], x[2] = p[2];
+      continue;
+    }
+    const double qx = cp * p[0] - sp * p[1], qy = sp * p[0] + cp * p[1];
+    x[0] = qx;
+    x[1] = cs * qy - ss * p[2];
+    x[2] = ss * qy + cs * p[2];
+  }
+}
+
+void resetSolution() {
+  const size_t n = S.xyz.size() / 3;
+  for (size_t i = 0; i < n; i++) {
+    double* q = &S.soln[kNfield * i];
+    q[0] = field(&S.xyz[3 * i]);
+    q[1] = q[0] + offset();
+    for (int k = 2; k < kNfield; k++) q[k] = 1.0;
+  }
+}
+
+/** The checks of one step, on the values the driver's data update brought. */
+void check() {
+  const size_t n = S.xyz.size() / 3;
+  long long bad[6] = {};  // inexact, band from the wrong group, uncut inside, holes in a half, interface iblank, receptors
+  double err = 0;
+  long long band = 0;
+  for (size_t i = 0; i < n; i++) {
+    const double* x = &S.xyz[3 * i];
+    const double* q = &S.soln[kNfield * i];
+    const int ib = S.iblank[i];
+    if (ib == -1) {
+      bad[5]++;
+      const double e = std::fabs(q[0] - field(x));
+      err = std::max(err, e);
+      if (e > 1e-9) bad[0]++;
+      const int k = S.layer[i];
+      if (S.kind != Background && S.row[i] && k >= 1 && k + 3 <= kNr) {
+        band++;
+        // band receptors come from the other half (chains between the two
+        // halves mix their offsets, never the background's 0)
+        const double from = q[1] - field(x);
+        if (from < 100 - 1e-6 || from > 200 + 1e-6) bad[1]++;
+      }
+    }
+    if (S.kind == Background) {
+      if (std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) < 0.9 * kWall && ib != 0) bad[2]++;
+      continue;
+    }
+    if (ib == 0) bad[3]++;
+    const int k = S.layer[i];
+    if (S.row[i] && k >= 1 && k + 1 < kNr) {
+      if (S.overlap ? ib != -1 : ib != 1) bad[4]++;
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE, bad, 6, MPI_LONG_LONG, MPI_SUM, S.comm);
+  MPI_Allreduce(MPI_IN_PLACE, &err, 1, MPI_DOUBLE, MPI_MAX, S.comm);
+  MPI_Allreduce(MPI_IN_PLACE, &band, 1, MPI_LONG_LONG, MPI_SUM, S.comm);
+  const char* what[5] = {"inexact receptors", "band receptors served from outside the other half",
+                         "background nodes inside the wall not cut", "holes in a half",
+                         "interface nodes with the wrong iblank"};
+  for (int c = 0; c < 5; c++)
+    if (bad[c]) {
+      S.failures++;
+      if (S.rank == 0) std::printf("fake solver %d: step %d: FAILED: %lld %s\n", S.kind, S.step, bad[c], what[c]);
+    }
+  if (S.kind != Background && S.overlap && band == 0) {
+    S.failures++;
+    if (S.rank == 0) std::printf("fake solver %d: step %d: FAILED: no band receptors\n", S.kind, S.step);
+  }
+  S.worstError = std::max(S.worstError, err);
+  S.bandChecked += band;
+  S.checkedSteps++;
+  if (S.rank == 0)
+    std::printf("fake solver %d: step %d: %lld receptors (%lld band), max error %.2e\n", S.kind, S.step, bad[5], band,
+                err);
+}
+
+}  // namespace
+
+extern "C" {
+
+void driver_interface_initialize_group_mpi(MPI_Fint* comm) {
+  S.comm = MPI_Comm_f2c(*comm);
+  MPI_Comm_rank(S.comm, &S.rank);
+  MPI_Comm_size(S.comm, &S.size);
+}
+
+void driver_interface_initialize() {
+  std::ifstream in("fake_solver.input");
+  std::string key, kind = "background", mode = "overlap";
+  while (in >> key) {
+    if (key == "kind") in >> kind;
+    else if (key == "mode") in >> mode;
+    else if (key == "rows") in >> S.rows;
+    else if (key == "spin") in >> S.spin;
+    else if (key == "pitch_amplitude_deg") {
+      in >> S.pitchAmplitude;
+      S.pitchAmplitude *= kPi / 180;
+    }
+  }
+  S.kind = kind == "blade" ? Blade : kind == "hub" ? Hub : Background;
+  S.overlap = mode == "overlap";
+  if (S.kind == Background) buildBackground();
+  else buildHalf(S.kind == Blade, S.kind == Blade ? 16 : 20);
+  const size_t n = S.x0.size() / 3;
+  S.xyz.assign(3 * n, 0.0);
+  S.soln.assign(kNfield * n, 0.0);
+  S.iblank.assign(n, 1);
+  move();
+  resetSolution();
+}
+
+void driver_interface_steady_update(int*) {}
+
+void driver_interface_unsteady_update(int*) {
+  check();
+  S.step++;
+  move();
+  resetSolution();
+}
+
+void driver_interface_output_solution(int*) {}
+
+void driver_interface_get_mesh(int* body_tag, int* dim, int* nnode, int* nwbc, int* nobc, int* ntypes) {
+  *body_tag = 1;
+  *dim = 3;
+  *nnode = static_cast<int>(S.xyz.size() / 3);
+  *nwbc = static_cast<int>(S.wall.size());
+  *nobc = static_cast<int>(S.outer.size());
+  *ntypes = 1;
+}
+
+void driver_interface_get_cells(int*, int* nv, int* ncell, int** conn) {
+  *nv = 8;
+  *ncell = static_cast<int>(S.hex.size() / 8);
+  *conn = S.hex.data();
+}
+
+void driver_interface_get_pointers(double** soln, double** xgeom, int** iblank, int** iwbc, int** iobc,
+                                   int** iblank_cell, void** a, void** b, void** c, void** d, void** e) {
+  *soln = S.soln.data();
+  *xgeom = S.xyz.data();
+  *iblank = S.iblank.data();
+  *iwbc = S.wall.data();
+  *iobc = S.outer.data();
+  *iblank_cell = nullptr;
+  *a = *b = *c = *d = *e = nullptr;
+}
+
+void driver_interface_get_sliding_count(int* nsets) { *nsets = S.kind == Background ? 0 : 1; }
+
+void driver_interface_get_sliding_nodes(int*, int* id, int* nnodes, int** nodes) {
+  *id = 1;
+  *nnodes = static_cast<int>(S.sliding.size());
+  *nodes = S.sliding.data();
+}
+
+void driver_interface_shutdown() {
+  int failures = S.failures;
+  MPI_Allreduce(MPI_IN_PLACE, &failures, 1, MPI_INT, MPI_MAX, S.comm);
+  if (S.rank == 0)
+    std::printf("fake solver %d: %d steps checked, %lld band receptor checks, max error %.2e: %s\n", S.kind,
+                S.checkedSteps, S.bandChecked, S.worstError, failures || S.checkedSteps == 0 ? "FAILED" : "OK");
+  std::fflush(stdout);
+  if (failures || S.checkedSteps == 0) MPI_Abort(MPI_COMM_WORLD, 3);
+}
+
+}  // extern "C"

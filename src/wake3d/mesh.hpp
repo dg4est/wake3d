@@ -8,6 +8,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace wake3d {
 
@@ -45,6 +46,14 @@ struct HighOrderCallbacks {
   void* convert_to_receptor_coefficients = nullptr;
 };
 
+/** One of the solver's sliding boundaries on this rank: its id in the solver's
+ *  mesh and its nodes (1-based, solver memory; may be empty on this rank). */
+struct SlidingSet {
+  int id = 0;
+  int nnodes = 0;
+  int* nodes = nullptr;
+};
+
 struct CellBlock {
   int count = 0;
   int* conn = nullptr;  ///< 1-based node numbers, nodes_per_cell per cell (solver memory)
@@ -67,6 +76,7 @@ struct MeshView {
 
   std::array<CellBlock, kNumCellTypes> blocks{};
   HighOrderCallbacks high_order;
+  std::vector<SlidingSet> sliding;  ///< from driver_interface_get_sliding_*, if the solver has them
 
   CellBlock& block(CellType t) { return blocks[static_cast<int>(t)]; }
   const CellBlock& block(CellType t) const { return blocks[static_cast<int>(t)]; }
