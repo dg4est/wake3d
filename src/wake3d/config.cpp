@@ -9,19 +9,57 @@ std::string key(const char* stem, int i) { return log::format("%s%d", stem, i); 
 
 /** Every input key the driver reads, so typos can be reported. Per-group and
  *  per-solver keys are matched by stem. */
-void mark_known_keys(const InputFile& in, int ngroups, int nsolvers) {
+void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncomposites) {
   static constexpr const char* scalar[] = {
       "number_groups", "number_solver_so_files", "dimension", "number_fields", "regrid_interval",
       "plot_interval", "restart_counter", "atm_group", "number_time_steps", "off_body_group", "ncyc",
       "spin_test", "mesh_motion", "regrid_surface", "variable_ncyc_flag", "tioga_so_file",
       "visit_so_file", "insitu_so_file", "insitu_input_file", "solver_shutdown", "overset_verbose_flag",
       "overset_stat_output", "overset_stat_holemap", "overset_time_register",
-      "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update"};
+      "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update",
+      "number_composite_bodies"};
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
   for (int g = 0; g < ngroups; ++g) {
     for (const char* stem : {"group", "translation", "receptor_only", "tacc"}) (void)in.get_string(key(stem, g));
   }
   for (int s = 0; s < nsolvers; ++s) (void)in.get_string(key("so", s));
+  for (int b = 0; b < ncomposites; ++b) {
+    for (const char* stem : {"composite", "composite_dominance", "composite_search_tol"}) (void)in.get_string(key(stem, b));
+  }
+}
+
+/** composite{#}: <n> <group> ... (n groups), composite_dominance{#}: <n flags>,
+ *  composite_search_tol{#}: <tolerance>. */
+std::vector<CompositeSpec> read_composites(const InputFile& in, int ngroups) {
+  const int n = in.get_int_or("number_composite_bodies", 0);
+  if (n < 0) throw Error(log::format("number_composite_bodies must not be negative: %d", n), true);
+  std::vector<CompositeSpec> out;
+  for (int b = 0; b < n; ++b) {
+    const std::string k = key("composite", b);
+    const auto count = in.get_int(k);
+    if (!count) throw Error(log::format("mandatory keyword '%s:' not found (number_composite_bodies: %d)", k.c_str(), n), true);
+    if (*count < 1) throw Error(log::format("%s: needs at least one group", k.c_str()), true);
+    const auto v = in.get_ints(k, static_cast<std::size_t>(*count) + 1);
+    CompositeSpec spec;
+    spec.groups.assign(v->begin() + 1, v->end());
+    for (std::size_t i = 0; i < spec.groups.size(); ++i) {
+      const int g = spec.groups[i];
+      if (g < 0 || g >= ngroups) throw Error(log::format("%s: group %d is not in 0..%d", k.c_str(), g, ngroups - 1), true);
+      for (std::size_t j = 0; j < i; ++j) {
+        if (spec.groups[j] == g) throw Error(log::format("%s: group %d is listed twice", k.c_str(), g), true);
+      }
+    }
+    spec.dominance.assign(spec.groups.size(), 0);
+    if (auto d = in.get_ints(key("composite_dominance", b), spec.groups.size())) {
+      for (std::size_t i = 0; i < d->size(); ++i) spec.dominance[i] = ((*d)[i] != 0) ? 1 : 0;
+    }
+    spec.search_tol = in.get_double(key("composite_search_tol", b)).value_or(kCompositeSearchTol);
+    if (!(spec.search_tol >= 0.0)) {
+      throw Error(log::format("composite_search_tol%d must not be negative: %g", b, spec.search_tol), true);
+    }
+    out.push_back(std::move(spec));
+  }
+  return out;
 }
 
 void sanitize_initial(RuntimeOptions& rt) {
@@ -137,6 +175,7 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
     }
   }
   c.tioga_lib = in.require_string("tioga_so_file");
+  c.composites = read_composites(in, ngroups);
 
   if (auto v = in.get_doubles(key("translation", c.group), 3)) {
     c.translation = {(*v)[0], (*v)[1], (*v)[2]};
@@ -156,7 +195,7 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   if (c.atm_group >= 0 && c.dim == 2) throw Error("atm_group is 3D only", true);
 
   if (log::is_root()) {
-    mark_known_keys(in, ngroups, nsolvers);
+    mark_known_keys(in, ngroups, nsolvers, static_cast<int>(c.composites.size()));
     for (const auto& [k, line] : in.duplicate_keys()) {
       log::warn("%s line %d: '%s:' appears again; the first value is used", in.name().c_str(), line,
                 k.c_str());
@@ -187,6 +226,16 @@ void Config::print_options() const {
   log::info(" regrid_surface: %d", regrid_surface ? 1 : 0);
   log::info(" variable_ncyc_flag: %d", runtime.variable_ncyc ? 1 : 0);
   log::info(" overset_verbose_flag: %d", runtime.overset_verbose);
+  log::info(" number_composite_bodies: %zu", composites.size());
+  for (std::size_t b = 0; b < composites.size(); ++b) {
+    std::string members, dom;
+    for (std::size_t i = 0; i < composites[b].groups.size(); ++i) {
+      members += log::format(" %d", composites[b].groups[i]);
+      dom += log::format(" %d", composites[b].dominance[i]);
+    }
+    log::info(" composite%zu: groups%s, dominance%s, search_tol %g", b, members.c_str(), dom.c_str(),
+              composites[b].search_tol);
+  }
   log::info("+==========================================+");
   log::info(" ");
 }

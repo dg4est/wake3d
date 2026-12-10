@@ -27,6 +27,9 @@ TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
   define_mapping_ = lib_.optional<DefineMappingFn>("tioga_define_mapping_");
   compute_mappings_ = lib_.optional<VoidFn>("tioga_compute_mappings_");
   map_data_ = lib_.optional<MapDataFn>("tioga_map_data_");
+
+  setcomposite_ = lib_.optional<IntPtrFn>("tioga_setcomposite_");
+  register_composite_ = lib_.optional<RegisterCompositeFn>("tioga_register_composite_body_");
 }
 
 TiogaPlugin::~TiogaPlugin() { destroy(); }
@@ -75,6 +78,21 @@ void TiogaPlugin::set_high_order_callbacks(void* corn, void* crrn, void* dit, vo
 
 void TiogaPlugin::set_p4est_search_callback(SearchFn* search, IntersectFn* intersect) const {
   set_search_cb_(search, intersect);
+}
+
+void TiogaPlugin::set_number_composite_bodies(int n) const {
+  if (!has_composite_bodies()) throw Error("composite bodies need a TIOGA with tioga_register_composite_body_", true);
+  setcomposite_(&n);
+}
+
+void TiogaPlugin::register_composite_body(int index, const std::vector<int>& body_tags,
+                                          const std::vector<int>& dominance, double search_tol) const {
+  if (!has_composite_bodies()) throw Error("composite bodies need a TIOGA with tioga_register_composite_body_", true);
+  if (dominance.size() != body_tags.size()) throw Error("register_composite_body: one dominance flag per body tag");
+  // TIOGA copies the arrays
+  std::vector<int> tags(body_tags), dom(dominance);
+  int count = static_cast<int>(tags.size());
+  register_composite_(&index, tags.data(), dom.data(), &count, &search_tol);
 }
 
 void TiogaPlugin::data_update(double* q, int nvar) const { dataupdate_(q, &nvar, kRow); }

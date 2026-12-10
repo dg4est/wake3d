@@ -148,6 +148,23 @@ void Driver::initialize(const std::filesystem::path& input) {
     log::warn("many body tags (%d): TIOGA's hole map will over-allocate; use fewer replicates", max_tag);
   }
 
+  // composite bodies (abutting meshes): every mesh of the listed groups, by its
+  // global body tag; registered on every rank before TIOGA's first preprocess
+  if (!cfg_.composites.empty()) {
+    tioga_->set_number_composite_bodies(static_cast<int>(cfg_.composites.size()));
+    for (std::size_t b = 0; b < cfg_.composites.size(); ++b) {
+      const CompositeSpec& spec = cfg_.composites[b];
+      std::vector<int> tags, dom;
+      for (std::size_t i = 0; i < spec.groups.size(); ++i) {
+        for (int t = 1; t <= max_tag; ++t) {
+          tags.push_back(spec.groups[i] * max_tag + t);
+          dom.push_back(spec.dominance[i]);
+        }
+      }
+      tioga_->register_composite_body(static_cast<int>(b), tags, dom, spec.search_tol);
+    }
+  }
+
   OversetSettings s;
   s.dim = cfg_.dim;
   s.nfield = cfg_.nfield;
