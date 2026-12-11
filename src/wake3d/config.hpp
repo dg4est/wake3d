@@ -62,12 +62,26 @@ struct GroupSpec {
   int nprocs = 0;
 };
 
+/** Default donor search tolerance of a composite body (the C driver's value). */
+inline constexpr double kCompositeSearchTol = 1.0e-6;
+
+/** A composite body: groups whose meshes abut (share a boundary) and together
+ *  form one body, for example a tower standing on the off-body ground. TIOGA
+ *  searches their cells with a wider tolerance, so points on the shared
+ *  boundary find donors, and does not report their wall nodes as holes. */
+struct CompositeSpec {
+  std::vector<int> groups;     ///< groups of the body
+  std::vector<int> dominance;  ///< per group: 1 = its cells always win as donors
+  double search_tol = kCompositeSearchTol;
+};
+
 struct Config {
   std::filesystem::path input_file;  ///< absolute path (the run changes into group directories)
 
   int dim = 3;
   int nfield = 5;  ///< solution fields exchanged per point (default dim+2)
   std::vector<GroupSpec> groups;
+  std::vector<CompositeSpec> composites;  ///< abutting-mesh bodies (empty: none)
   std::vector<std::string> solver_libs;  ///< indexed by solver id
   std::string tioga_lib;
   std::string insitu_lib;  ///< optional in-situ library (empty: off)

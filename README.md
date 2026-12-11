@@ -61,6 +61,28 @@ Changes from the C driver:
   p4est point search) only involve the ranks whose grids overlap, and the
   input file is no longer read or checked by every rank.
 
+### Abutting meshes (composite bodies)
+
+Meshes that share a boundary, instead of overlapping, are registered with
+TIOGA as one composite body: for example a tower mesh whose base stands on
+the off-body ground plane, or two blocks that meet at a face. TIOGA then
+searches their cells with a wider tolerance, so that points lying on the
+shared boundary find a donor, and it does not report their wall nodes there
+as holes. The C driver had this hard-coded (two body tags, tolerance 1e-6);
+here it is read from the input file:
+
+```
+number_composite_bodies: 1      # default 0: none
+composite0: 2 3 4               # <n> <group> ... : the n groups of body 0
+composite_dominance0: 0 0       # optional, one per group: 1 = its cells always win as donors
+composite_search_tol0: 1.0e-6   # optional donor search tolerance (default 1.0e-6)
+```
+
+Every mesh (body tag) of a listed group belongs to the body. TIOGA applies
+the tolerance to a donor cell's interpolation weights, so it is relative to
+the cell size, and as a distance in its bounding-box search. This needs a TIOGA with `tioga_register_composite_body_`
+(searchTol and dominance flags); the driver stops with an error otherwise.
+
 ## In-situ visualization (Ascent)
 
 `libwake3d_insitu.so` sends every rank's mesh and solution to

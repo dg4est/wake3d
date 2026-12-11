@@ -7,6 +7,7 @@
 #include <mpi.h>
 
 #include <string>
+#include <vector>
 
 #include "wake3d/shared_library.hpp"
 
@@ -39,6 +40,14 @@ class TiogaPlugin {
   void set_p4est_search_callback(SearchFn* search, IntersectFn* intersect) const;
   /** TIOGA keeps the pointers (which may be null). */
   void set_resolutions(double* node_res, double* cell_res) const { setresolutions_(node_res, cell_res); }
+  /** Composite bodies (abutting meshes): tioga_setcomposite_ and
+   *  tioga_register_composite_body_ are optional in a TIOGA library. */
+  bool has_composite_bodies() const { return setcomposite_ != nullptr && register_composite_ != nullptr; }
+  void set_number_composite_bodies(int n) const;
+  /** Body \p index (0-based) is the meshes with \p body_tags; a dominance flag of
+   *  1 makes that mesh's cells always win as donors. */
+  void register_composite_body(int index, const std::vector<int>& body_tags, const std::vector<int>& dominance,
+                               double search_tol) const;
   void preprocess_grids() const { preprocess_(); }
   void perform_connectivity() const { connect_(); }
   void perform_connectivity_high_order() const { connect_high_(); }
@@ -79,6 +88,7 @@ class TiogaPlugin {
   using MapDataFn = void(int*, double*, double*, int*, char*);
   using RegisterSlidingFn = void(int*, int*, int*, int*, int*, int*, int*);
   using BandCountFn = void(int*, int*);
+  using RegisterCompositeFn = void(int*, int*, int*, int*, double*);
 
   SharedLibrary lib_;
   bool initialized_ = false;
@@ -102,6 +112,8 @@ class TiogaPlugin {
   MapDataFn* map_data_ = nullptr;
   RegisterSlidingFn* register_sliding_ = nullptr;
   BandCountFn* band_count_ = nullptr;
+  IntPtrFn* setcomposite_ = nullptr;
+  RegisterCompositeFn* register_composite_ = nullptr;
 };
 
 }  // namespace wake3d

@@ -109,6 +109,32 @@ void test_config() {
             InputFile::parse("overset_time_conn: 1\noverset_stat_output: 1\n", "v")) ==
         (wake3d::overset_mask::time_conn | wake3d::overset_mask::stat_output));
   (void)in2;
+
+  // composite bodies (abutting meshes)
+  CHECK(c.composites.empty());
+  const auto inc = InputFile::parse(text +
+                                        "number_composite_bodies: 1\n"
+                                        "composite0: 2 1 0   # tower on the ground\n"
+                                        "composite_dominance0: 1 0\n",
+                                    "cfg");
+  const Config cc = Config::load(inc, "input.wake3d", 0, 5);
+  CHECK(cc.composites.size() == 1);
+  CHECK(cc.composites[0].groups == std::vector<int>({1, 0}));
+  CHECK(cc.composites[0].dominance == std::vector<int>({1, 0}));
+  CHECK(cc.composites[0].search_tol == wake3d::kCompositeSearchTol);
+  const Config ct = Config::load(
+      InputFile::parse(text + "number_composite_bodies: 1\ncomposite0: 1 1\ncomposite_search_tol0: 1e-4\n", "cfg"),
+      "input.wake3d", 0, 5);
+  CHECK(ct.composites[0].dominance == std::vector<int>({0}) && ct.composites[0].search_tol == 1e-4);
+  auto bad = [&](const std::string& extra) {
+    return throws([&] { (void)Config::load(InputFile::parse(text + extra, "cfg"), "input.wake3d", 0, 5); });
+  };
+  CHECK(bad("number_composite_bodies: 1\n"));                                      // composite0 missing
+  CHECK(bad("number_composite_bodies: 1\ncomposite0: 2 0\n"));                    // too few groups
+  CHECK(bad("number_composite_bodies: 1\ncomposite0: 2 0 2\n"));                  // no group 2
+  CHECK(bad("number_composite_bodies: 1\ncomposite0: 2 1 1\n"));                  // listed twice
+  CHECK(bad("number_composite_bodies: 1\ncomposite0: 0\n"));                      // empty
+  CHECK(bad("number_composite_bodies: 1\ncomposite0: 1 0\ncomposite_search_tol0: -1\n"));
 }
 
 void test_sliding_config() {

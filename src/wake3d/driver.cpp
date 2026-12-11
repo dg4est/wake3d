@@ -153,6 +153,23 @@ void Driver::initialize(const std::filesystem::path& input) {
     log::warn("many body tags (%d): TIOGA's hole map will over-allocate; use fewer replicates", max_tag);
   }
 
+  // composite bodies (abutting meshes): every mesh of the listed groups, by its
+  // global body tag; registered on every rank before TIOGA's first preprocess
+  if (!cfg_.composites.empty()) {
+    tioga_->set_number_composite_bodies(static_cast<int>(cfg_.composites.size()));
+    for (std::size_t b = 0; b < cfg_.composites.size(); ++b) {
+      const CompositeSpec& spec = cfg_.composites[b];
+      std::vector<int> tags, dom;
+      for (std::size_t i = 0; i < spec.groups.size(); ++i) {
+        for (int t = 1; t <= max_tag; ++t) {
+          tags.push_back(spec.groups[i] * max_tag + t);
+          dom.push_back(spec.dominance[i]);
+        }
+      }
+      tioga_->register_composite_body(static_cast<int>(b), tags, dom, spec.search_tol);
+    }
+  }
+
   OversetSettings s;
   s.dim = cfg_.dim;
   s.nfield = cfg_.nfield;
@@ -322,6 +339,9 @@ void Driver::time_step_nearbody_move() {
 
 void Driver::time_loop() {
   int index = cfg_.restart_counter;
+  // the step whose solution was last written: a restart's own step already has
+  // its files, so the end of the run never rewrites them
+  int last_written = cfg_.restart_counter;
   log::line_break();
   if (!cfg_.restart_counter) output_solution(index);
   insitu_step(index, false);
@@ -332,12 +352,20 @@ void Driver::time_loop() {
   const double ts = mpi::wtime();
   for (int i = 1; i <= cfg_.runtime.number_time_steps && i < kNever; ++i, ++index) {
     const double t1 = mpi::wtime();
-    log::info(" [wake3d]   Time Step: %7d  --sec--", i);
+    // a restart also shows the global step: the run's step / the simulation's
+    if (cfg_.restart_counter) {
+      log::info(" [wake3d]   Time Step: %7d/%d  --sec--", i, index);
+    } else {
+      log::info(" [wake3d]   Time Step: %7d  --sec--", i);
+    }
 
     check_input_file();
     time_step();
 
-    if (i % cfg_.runtime.plot_interval == 0) output_solution(index);
+    if (i % cfg_.runtime.plot_interval == 0) {
+      output_solution(index);
+      last_written = index;
+    }
     insitu_step(index, i == cfg_.runtime.number_time_steps);
 
     if (i % cfg_.runtime.regrid_interval == 0) {
@@ -349,7 +377,11 @@ void Driver::time_loop() {
     comm_.barrier();  // as in the C driver: the step ends together on every rank
     const auto t = max_times<1>(comm_, {mpi::wtime() - t1});
     log::line_break();
-    log::info(" Step: %d, cpu time (sec): %f", i, t[0]);
+    if (cfg_.restart_counter) {
+      log::info(" Step: %d/%d, cpu time (sec): %f", i, index, t[0]);
+    } else {
+      log::info(" Step: %d, cpu time (sec): %f", i, t[0]);
+    }
     log::line_break_set();
   }
   const auto t = max_times<1>(comm_, {mpi::wtime() - ts});
@@ -359,17 +391,24 @@ void Driver::time_loop() {
     log::info(" [wake3d] In-situ visualization: %f sec (%.1f%% of time stepping)", insitu_time_,
               t[0] > 0.0 ? 100.0 * insitu_time_ / t[0] : 0.0);
   }
-  output_solution(index);
+  // the final solution, numbered by the last step taken (index is one past it),
+  // unless that step's output was already written by plot_interval
+  const int last_step = index - 1;
+  if (last_step != last_written) output_solution(last_step);
 }
 
 void Driver::spin_test() {
   int index = 0;
+  int last_written = 0;
   output_solution(index);
   insitu_step(index++, false);
   for (int i = 1; i <= cfg_.runtime.number_time_steps && i < kNever; ++i, ++index) {
     log::info(" [wake3d] Time step: %d", i);
     time_step_nearbody_move();
-    if (i % cfg_.runtime.plot_interval == 0) output_solution(index);
+    if (i % cfg_.runtime.plot_interval == 0) {
+      output_solution(index);
+      last_written = index;
+    }
     insitu_step(index, i == cfg_.runtime.number_time_steps);
     if (i % cfg_.runtime.regrid_interval == 0) {
       regrid(true);
@@ -377,7 +416,8 @@ void Driver::spin_test() {
       reconnect_moving_mesh();
     }
   }
-  output_solution(index);
+  const int last_step = index - 1;
+  if (last_step != last_written) output_solution(last_step);
 }
 
 }  // namespace wake3d
