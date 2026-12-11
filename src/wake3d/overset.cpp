@@ -231,9 +231,9 @@ void OversetCoupler::register_and_connect(bool user_resolution) {
   set_resolutions(user_resolution);
   tioga_.preprocess_grids();
   tioga_.perform_connectivity();
-  report_sliding();
   solver_.iblank_flipper();
   if (s_.high_order_mode) tioga_.perform_connectivity_high_order();
+  report_sliding();  // after the receptor-point decision, which may drop band receptors
 }
 
 void OversetCoupler::data_update() const { tioga_.data_update(mesh_.soln, s_.nfield); }
