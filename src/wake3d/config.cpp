@@ -62,7 +62,9 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers) {
       "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update"};
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
   for (int g = 0; g < ngroups; ++g) {
-    for (const char* stem : {"group", "translation", "receptor_only", "tacc"}) (void)in.get_string(key(stem, g));
+    for (const char* stem : {"group", "translation", "receptor_only", "tacc", "restart_replicate_transform"}) {
+      (void)in.get_string(key(stem, g));
+    }
   }
   for (int s = 0; s < nsolvers; ++s) (void)in.get_string(key("so", s));
   const int nsliding = in.get_int_or("number_sliding_interfaces", 0);
@@ -188,6 +190,7 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   }
   c.receptor_only = in.get_int_or(key("receptor_only", c.group), 0) != 0;
   c.time_accurate = in.get_int_or(key("tacc", c.group), 1) != 0;
+  c.restart_replicate = in.get_int_or(key("restart_replicate_transform", c.group), 0) != 0;
 
   c.insitu_lib = in.get_string("insitu_so_file").value_or("");
   {

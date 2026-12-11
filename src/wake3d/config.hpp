@@ -90,6 +90,13 @@ struct Config {
   std::array<double, 3> translation{0.0, 0.0, 0.0};
   bool receptor_only = false;
   bool time_accurate = true;
+  /** restart_replicate_transform<g>: 1 makes the solver apply its replicate (placement)
+   *  transform to the coordinates read from a restart file, so on a restart
+   *  the file gives the change from the restarted position (e.g. the next
+   *  angle of an alpha sweep). Off when the keyword is absent: the restarted
+   *  coordinates are left as they are, to continue a run with the same
+   *  transform (needed for a moving mesh). */
+  bool restart_replicate = false;
 
   const std::string& solver_lib() const { return solver_libs.at(groups.at(group).solver_id); }
 

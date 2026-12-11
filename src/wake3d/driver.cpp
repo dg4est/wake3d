@@ -125,6 +125,11 @@ void Driver::initialize(const std::filesystem::path& input) {
   solver_->initialize_group_mpi(group_comm_.get());
   tioga_->init(world_.get(), cfg_.dim);
   tioga_->set_verbosity(cfg_.runtime.overset_verbose);
+  if (!solver_->set_restart_replicate(cfg_.restart_replicate) && cfg_.restart_replicate &&
+      group_comm_.is_root()) {
+    log::rank_warn("restart_replicate_transform%d: 1 ignored: solver %s has no driver_interface_set_restart_replicate",
+                   cfg_.group, solver_->name().c_str());
+  }
   solver_->initialize();
 
   // the solver must work in the input dimension

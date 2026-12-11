@@ -38,6 +38,7 @@ class SolverPlugin {
   using BasisFn = void(int*, int*, double*, double*, double*);
   using SlidingCountFn = void(int*);
   using SlidingNodesFn = void(int*, int*, int*, int**);
+  using SetFlagFn = void(int*);
 
   SolverPlugin() = default;
   /** Loads the library and its functions; throws if a required one is missing. */
@@ -62,6 +63,10 @@ class SolverPlugin {
   MeshView mesh(int dim) const;
 
   // ---- optional (no-ops when the solver lacks them) ----
+  /** driver_interface_set_restart_replicate, before initialize(): whether a
+   *  restart applies the replicate transform to the restarted coordinates.
+   *  False if the solver has no such function. */
+  bool set_restart_replicate(bool on) const;
   void real2ghost() const { if (real2ghost_) real2ghost_(); }
   void iblank_flipper() const { if (iblank_flipper_) iblank_flipper_(); }
   void get_igbp_data(int& n, int*& index, double*& dx) const;
@@ -103,6 +108,7 @@ class SolverPlugin {
   BoundingBoxFn* bbox_ = nullptr;
   SlidingCountFn* sliding_count_ = nullptr;
   SlidingNodesFn* sliding_nodes_ = nullptr;
+  SetFlagFn* set_restart_replicate_ = nullptr;
   BasisFn* basis_ = nullptr;
   VoidFn* shutdown_ = nullptr;
 };

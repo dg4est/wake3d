@@ -36,6 +36,8 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
   basis_ = lib_.optional<BasisFn>("driver_interface_basis_and_derivative");
   shutdown_ = lib_.optional<VoidFn>("driver_interface_shutdown");
 
+  set_restart_replicate_ = lib_.optional<SetFlagFn>("driver_interface_set_restart_replicate");
+
   // sliding boundaries: both functions or neither
   sliding_count_ = lib_.optional<SlidingCountFn>("driver_interface_get_sliding_count");
   sliding_nodes_ = lib_.optional<SlidingNodesFn>("driver_interface_get_sliding_nodes");
@@ -50,6 +52,13 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
 void SolverPlugin::initialize_group_mpi(MPI_Comm group_comm) const {
   MPI_Fint f = MPI_Comm_c2f(group_comm);
   init_mpi_(&f);
+}
+
+bool SolverPlugin::set_restart_replicate(bool on) const {
+  if (!set_restart_replicate_) return false;
+  int flag = on ? 1 : 0;
+  set_restart_replicate_(&flag);
+  return true;
 }
 
 void SolverPlugin::update(bool time_accurate, int ncyc) const {
