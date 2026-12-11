@@ -1,5 +1,7 @@
 #include "wake3d/config.hpp"
 
+#include <sstream>
+
 #include "wake3d/log.hpp"
 
 namespace wake3d {
@@ -7,11 +9,52 @@ namespace {
 
 std::string key(const char* stem, int i) { return log::format("%s%d", stem, i); }
 
+/** sliding<i>: <abutting|overlap> <layers> <master> <groupA> <bodyA> <idA>
+ *  <groupB> <bodyB> <idB> */
+SlidingInterfaceSpec parse_sliding(const std::string& text, int i, int ngroups) {
+  const std::string k = key("sliding", i);
+  std::istringstream ss(text);
+  std::string mode;
+  SlidingInterfaceSpec s;
+  ss >> mode >> s.layers >> s.master;
+  for (SlidingSideSpec& side : s.side) ss >> side.group >> side.body >> side.id;
+  std::string extra;
+  if (ss.fail() || (ss >> extra)) {
+    throw Error(log::format("%s: expected '<abutting|overlap> <layers> <master> <groupA> <bodyA> <idA> <groupB> "
+                            "<bodyB> <idB>', got '%s'",
+                            k.c_str(), text.c_str()),
+                true);
+  }
+  if (mode == "abutting" || mode == "0") {
+    s.mode = SlidingMode::Abutting;
+  } else if (mode == "overlap" || mode == "1") {
+    s.mode = SlidingMode::Overlap;
+  } else {
+    throw Error(log::format("%s: mode '%s' is not abutting or overlap", k.c_str(), mode.c_str()), true);
+  }
+  if (s.layers < 1) throw Error(log::format("%s: layers %d must be at least 1", k.c_str(), s.layers), true);
+  if (s.master != 1 && s.master != 2) {
+    throw Error(log::format("%s: master side %d must be 1 or 2", k.c_str(), s.master), true);
+  }
+  for (const SlidingSideSpec& side : s.side) {
+    if (side.group < 0 || side.group >= ngroups || side.body < 1 || side.id < 1) {
+      throw Error(log::format("%s: side (group %d, body %d, boundary %d): group in 0..%d, body and boundary from 1",
+                              k.c_str(), side.group, side.body, side.id, ngroups - 1),
+                  true);
+    }
+  }
+  if (s.side[0].group == s.side[1].group && s.side[0].body == s.side[1].body &&
+      s.mode == SlidingMode::Overlap) {
+    throw Error(log::format("%s: an overlap interface needs two different bodies", k.c_str()), true);
+  }
+  return s;
+}
+
 /** Every input key the driver reads, so typos can be reported. Per-group and
  *  per-solver keys are matched by stem. */
 void mark_known_keys(const InputFile& in, int ngroups, int nsolvers) {
   static constexpr const char* scalar[] = {
-      "number_groups", "number_solver_so_files", "dimension", "number_fields", "regrid_interval",
+      "number_groups", "number_solver_so_files", "number_sliding_interfaces", "dimension", "number_fields", "regrid_interval",
       "plot_interval", "restart_counter", "atm_group", "number_time_steps", "off_body_group", "ncyc",
       "spin_test", "mesh_motion", "regrid_surface", "variable_ncyc_flag", "tioga_so_file",
       "visit_so_file", "insitu_so_file", "insitu_input_file", "solver_shutdown", "overset_verbose_flag",
@@ -19,9 +62,13 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers) {
       "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update"};
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
   for (int g = 0; g < ngroups; ++g) {
-    for (const char* stem : {"group", "translation", "receptor_only", "tacc"}) (void)in.get_string(key(stem, g));
+    for (const char* stem : {"group", "translation", "receptor_only", "tacc", "restart_replicate_transform"}) {
+      (void)in.get_string(key(stem, g));
+    }
   }
   for (int s = 0; s < nsolvers; ++s) (void)in.get_string(key("so", s));
+  const int nsliding = in.get_int_or("number_sliding_interfaces", 0);
+  for (int i = 0; i < nsliding; ++i) (void)in.get_string(key("sliding", i));
 }
 
 void sanitize_initial(RuntimeOptions& rt) {
@@ -143,6 +190,7 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   }
   c.receptor_only = in.get_int_or(key("receptor_only", c.group), 0) != 0;
   c.time_accurate = in.get_int_or(key("tacc", c.group), 1) != 0;
+  c.restart_replicate = in.get_int_or(key("restart_replicate_transform", c.group), 0) != 0;
 
   c.insitu_lib = in.get_string("insitu_so_file").value_or("");
   {
@@ -154,6 +202,13 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   }
 
   if (c.atm_group >= 0 && c.dim == 2) throw Error("atm_group is 3D only", true);
+
+  const int nsliding = in.get_int_or("number_sliding_interfaces", 0);
+  for (int i = 0; i < nsliding; ++i) {
+    const auto text = in.get_string(key("sliding", i));
+    if (!text) throw Error(log::format("mandatory keyword 'sliding%d:' not found", i), true);
+    c.sliding.push_back(parse_sliding(*text, i, ngroups));
+  }
 
   if (log::is_root()) {
     mark_known_keys(in, ngroups, nsolvers);
@@ -187,6 +242,13 @@ void Config::print_options() const {
   log::info(" regrid_surface: %d", regrid_surface ? 1 : 0);
   log::info(" variable_ncyc_flag: %d", runtime.variable_ncyc ? 1 : 0);
   log::info(" overset_verbose_flag: %d", runtime.overset_verbose);
+  for (std::size_t i = 0; i < sliding.size(); ++i) {
+    const SlidingInterfaceSpec& s = sliding[i];
+    log::info(" sliding%zu: %s, %d layer(s), master side %d: (group %d, body %d, boundary %d) | (group %d, body %d, "
+              "boundary %d)",
+              i, s.mode == SlidingMode::Overlap ? "overlap" : "abutting", s.layers, s.master, s.side[0].group,
+              s.side[0].body, s.side[0].id, s.side[1].group, s.side[1].body, s.side[1].id);
+  }
   log::info("+==========================================+");
   log::info(" ");
 }

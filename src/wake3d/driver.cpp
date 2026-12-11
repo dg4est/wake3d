@@ -125,6 +125,11 @@ void Driver::initialize(const std::filesystem::path& input) {
   solver_->initialize_group_mpi(group_comm_.get());
   tioga_->init(world_.get(), cfg_.dim);
   tioga_->set_verbosity(cfg_.runtime.overset_verbose);
+  if (!solver_->set_restart_replicate(cfg_.restart_replicate) && cfg_.restart_replicate &&
+      group_comm_.is_root()) {
+    log::rank_warn("restart_replicate_transform%d: 1 ignored: solver %s has no driver_interface_set_restart_replicate",
+                   cfg_.group, solver_->name().c_str());
+  }
   solver_->initialize();
 
   // the solver must work in the input dimension
@@ -159,6 +164,8 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.high_order_group = mesh.is_high_order();
   s.high_order_mode = comm_.any(s.high_order_group);
   s.receptor_only = cfg_.receptor_only;
+  s.group = cfg_.group;
+  s.sliding = cfg_.sliding;
   overset_ = std::make_unique<OversetCoupler>(comm_, *tioga_, *solver_, s);
   overset_->set_mesh(mesh);
 

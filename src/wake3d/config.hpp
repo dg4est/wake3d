@@ -42,6 +42,21 @@ struct RuntimeOptions {
   int overset_verbose = 0;      ///< overset_mask bits
 };
 
+/** A sliding interface between two bodies, each named by its group, its body
+ *  tag in that group's solver and the solver's id of the sliding boundary. */
+enum class SlidingMode : int { Abutting = 0, Overlap = 1 };
+struct SlidingSideSpec {
+  int group = -1;
+  int body = 0;
+  int id = 0;
+};
+struct SlidingInterfaceSpec {
+  SlidingMode mode = SlidingMode::Overlap;
+  int layers = 1;  ///< band receptor layers on each side (overlap mode)
+  int master = 1;  ///< master side (1 or 2)
+  std::array<SlidingSideSpec, 2> side{};
+};
+
 struct GroupSpec {
   int solver_id = 0;
   int nprocs = 0;
@@ -68,12 +83,20 @@ struct Config {
   bool solver_shutdown = true;  ///< call driver_interface_shutdown at the end, if the solver has it
 
   RuntimeOptions runtime;
+  std::vector<SlidingInterfaceSpec> sliding;  ///< number_sliding_interfaces, sliding0, sliding1, ...
 
   /** This rank's group and its per-group options. */
   int group = -1;
   std::array<double, 3> translation{0.0, 0.0, 0.0};
   bool receptor_only = false;
   bool time_accurate = true;
+  /** restart_replicate_transform<g>: 1 makes the solver apply its replicate (placement)
+   *  transform to the coordinates read from a restart file, so on a restart
+   *  the file gives the change from the restarted position (e.g. the next
+   *  angle of an alpha sweep). Off when the keyword is absent: the restarted
+   *  coordinates are left as they are, to continue a run with the same
+   *  transform (needed for a moving mesh). */
+  bool restart_replicate = false;
 
   const std::string& solver_lib() const { return solver_libs.at(groups.at(group).solver_id); }
 

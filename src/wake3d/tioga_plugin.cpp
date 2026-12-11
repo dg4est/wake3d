@@ -27,6 +27,9 @@ TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
   define_mapping_ = lib_.optional<DefineMappingFn>("tioga_define_mapping_");
   compute_mappings_ = lib_.optional<VoidFn>("tioga_compute_mappings_");
   map_data_ = lib_.optional<MapDataFn>("tioga_map_data_");
+
+  register_sliding_ = lib_.optional<RegisterSlidingFn>("tioga_register_sliding_interface_");
+  band_count_ = lib_.optional<BandCountFn>("tioga_getslidingbandcount_");
 }
 
 TiogaPlugin::~TiogaPlugin() { destroy(); }
@@ -47,6 +50,19 @@ void TiogaPlugin::destroy() noexcept {
 }
 
 void TiogaPlugin::set_verbosity(int flags) const { setverbose_(&flags); }
+
+void TiogaPlugin::register_sliding_interface(int iface, int side, int master, int mode, int layers, int nnodes,
+                                             int* nodes) const {
+  if (!register_sliding_) throw Error("sliding interfaces need a TIOGA with tioga_register_sliding_interface_", true);
+  register_sliding_(&iface, &side, &master, &mode, &layers, &nnodes, nodes);
+}
+
+bool TiogaPlugin::sliding_band_count(int& nband, int& nunserved) const {
+  nband = nunserved = 0;
+  if (!band_count_) return false;
+  band_count_(&nband, &nunserved);
+  return true;
+}
 
 void TiogaPlugin::register_grid(int body_tag, int nnode, double* xyz, int* iblank, int nwbc, int nobc,
                                 int* wbc, int* obc, int ntypes, const int* nv, const int* count,

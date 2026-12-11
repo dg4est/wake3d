@@ -144,9 +144,75 @@ void OversetCoupler::register_grid(bool user_resolution) {
   }
 }
 
+void OversetCoupler::register_sliding() {
+  if (s_.sliding.empty()) return;
+  for (std::size_t i = 0; i < s_.sliding.size(); ++i) {
+    const SlidingInterfaceSpec& in = s_.sliding[i];
+    for (int side = 0; side < 2; ++side) {
+      const SlidingSideSpec& spec = in.side[static_cast<std::size_t>(side)];
+      if (spec.group != s_.group || spec.body != mesh_.body_tag) continue;
+      // every rank of the body registers its side, with or without nodes
+      int nnodes = 0;
+      int* nodes = nullptr;
+      for (const SlidingSet& set : mesh_.sliding) {
+        if (set.id == spec.id) {
+          nnodes = set.nnodes;
+          nodes = set.nodes;
+          break;
+        }
+      }
+      tioga_.register_sliding_interface(static_cast<int>(i) + 1, side + 1, in.master, static_cast<int>(in.mode),
+                                        in.layers, nnodes, nodes);
+    }
+  }
+  if (!sliding_checked_) {
+    check_sliding();
+    sliding_checked_ = true;
+  }
+}
+
+void OversetCoupler::check_sliding() const {
+  // each side of each interface must have nodes on some rank
+  const std::size_t n = 2 * s_.sliding.size();
+  std::vector<long long> count(n, 0);
+  for (std::size_t i = 0; i < s_.sliding.size(); ++i) {
+    for (std::size_t side = 0; side < 2; ++side) {
+      const SlidingSideSpec& spec = s_.sliding[i].side[side];
+      if (spec.group != s_.group || spec.body != mesh_.body_tag) continue;
+      for (const SlidingSet& set : mesh_.sliding) {
+        if (set.id == spec.id) count[2 * i + side] += set.nnodes;
+      }
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE, count.data(), static_cast<int>(n), MPI_LONG_LONG, MPI_SUM, comm_.get());
+  for (std::size_t k = 0; k < n; ++k) {
+    if (count[k] > 0) continue;
+    const SlidingSideSpec& spec = s_.sliding[k / 2].side[k % 2];
+    throw Error(log::format("sliding%zu side %zu: no solver reports nodes for boundary %d of body %d in group %d "
+                            "(driver_interface_get_sliding_count/_nodes)",
+                            k / 2, k % 2 + 1, spec.id, spec.body, spec.group),
+                true);
+  }
+  log::info(" [wake3d] sliding interfaces: %zu, nodes per side: %s", s_.sliding.size(), [&] {
+    std::string list;
+    for (std::size_t k = 0; k < n; k += 2) list += log::format("%s%lld|%lld", k ? ", " : "", count[k], count[k + 1]);
+    return list;
+  }().c_str());
+}
+
+void OversetCoupler::report_sliding() const {
+  int nband = 0, nunserved = 0;
+  if (s_.sliding.empty() || !tioga_.sliding_band_count(nband, nunserved)) return;
+  if (nunserved > 0) {
+    log::warn("sliding interfaces: %d of %d band nodes found no donor in the other body (left as field nodes)",
+              nunserved, nband);
+  }
+}
+
 void OversetCoupler::register_and_connect(bool user_resolution) {
   if (!user_resolution && s_.atm_mode) compress_atmospheric_grid();
   register_grid(user_resolution);
+  register_sliding();
 
   if (s_.high_order_group) {
     tioga_.set_cell_iblank(mesh_.iblank_cell);
@@ -167,6 +233,7 @@ void OversetCoupler::register_and_connect(bool user_resolution) {
   tioga_.perform_connectivity();
   solver_.iblank_flipper();
   if (s_.high_order_mode) tioga_.perform_connectivity_high_order();
+  report_sliding();  // after the receptor-point decision, which may drop band receptors
 }
 
 void OversetCoupler::data_update() const { tioga_.data_update(mesh_.soln, s_.nfield); }

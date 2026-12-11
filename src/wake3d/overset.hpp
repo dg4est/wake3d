@@ -8,6 +8,7 @@
 #include <memory>
 #include <vector>
 
+#include "wake3d/config.hpp"
 #include "wake3d/mesh.hpp"
 #include "wake3d/mpi.hpp"
 #include "wake3d/p4est_search.hpp"
@@ -28,6 +29,8 @@ struct OversetSettings {
   bool high_order_group = false;  ///< this rank's solver is high order
   bool high_order_mode = false;   ///< some solver is high order
   bool receptor_only = false;
+  int group = -1;                            ///< this rank's group
+  std::vector<SlidingInterfaceSpec> sliding;  ///< sliding interfaces of the run
 };
 
 class OversetCoupler {
@@ -60,6 +63,9 @@ class OversetCoupler {
   void amr_bounding_box(std::array<double, 3>& lo, std::array<double, 3>& hi, double& dx) const;
   void set_resolutions(bool user_resolution);
   void register_grid(bool user_resolution);
+  void register_sliding();
+  void check_sliding() const;
+  void report_sliding() const;
 
   const mpi::Comm& comm_;
   const TiogaPlugin& tioga_;
@@ -72,6 +78,7 @@ class OversetCoupler {
   std::unique_ptr<P4estSearch> search_;
   bool atm_compressed_ = false;
   int atm_nhex_ = 0;
+  bool sliding_checked_ = false;
 };
 
 }  // namespace wake3d

@@ -35,11 +35,30 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
   bbox_ = lib_.optional<BoundingBoxFn>("driver_interface_bounding_box_intersection");
   basis_ = lib_.optional<BasisFn>("driver_interface_basis_and_derivative");
   shutdown_ = lib_.optional<VoidFn>("driver_interface_shutdown");
+
+  set_restart_replicate_ = lib_.optional<SetFlagFn>("driver_interface_set_restart_replicate");
+
+  // sliding boundaries: both functions or neither
+  sliding_count_ = lib_.optional<SlidingCountFn>("driver_interface_get_sliding_count");
+  sliding_nodes_ = lib_.optional<SlidingNodesFn>("driver_interface_get_sliding_nodes");
+  if (!sliding_count_ != !sliding_nodes_) {
+    log::warn("solver %s has only one of driver_interface_get_sliding_count/_nodes: no sliding boundaries",
+              name().c_str());
+    sliding_count_ = nullptr;
+    sliding_nodes_ = nullptr;
+  }
 }
 
 void SolverPlugin::initialize_group_mpi(MPI_Comm group_comm) const {
   MPI_Fint f = MPI_Comm_c2f(group_comm);
   init_mpi_(&f);
+}
+
+bool SolverPlugin::set_restart_replicate(bool on) const {
+  if (!set_restart_replicate_) return false;
+  int flag = on ? 1 : 0;
+  set_restart_replicate_(&flag);
+  return true;
 }
 
 void SolverPlugin::update(bool time_accurate, int ncyc) const {
@@ -54,7 +73,25 @@ int SolverPlugin::dimension() const {
 }
 
 MeshView SolverPlugin::mesh(int dim) const {
-  return get_mesh_ ? mesh_by_blocks(dim) : mesh_legacy();
+  MeshView m = get_mesh_ ? mesh_by_blocks(dim) : mesh_legacy();
+  add_sliding(m);
+  return m;
+}
+
+void SolverPlugin::add_sliding(MeshView& m) const {
+  if (!sliding_count_) return;
+  int nsets = 0;
+  sliding_count_(&nsets);
+  for (int k = 1; k <= nsets; ++k) {
+    SlidingSet s;
+    int set = k;
+    sliding_nodes_(&set, &s.id, &s.nnodes, &s.nodes);
+    if (s.nnodes < 0 || (s.nnodes > 0 && !s.nodes)) {
+      throw Error(log::format("solver %s sliding boundary %d (id %d): %d nodes at %p", name().c_str(), k, s.id,
+                              s.nnodes, static_cast<void*>(s.nodes)));
+    }
+    m.sliding.push_back(s);
+  }
 }
 
 MeshView SolverPlugin::mesh_legacy() const {
