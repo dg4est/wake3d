@@ -62,8 +62,9 @@ struct GroupSpec {
   int nprocs = 0;
 };
 
-/** Default donor search tolerance of a composite body (the C driver's value). */
-inline constexpr double kCompositeSearchTol = 1.0e-6;
+/** Default donor search tolerance of a composite body. (The C driver's 1e-6 is too
+ *  tight for a shared boundary that is even to single precision only.) */
+inline constexpr double kCompositeSearchTol = 1.0e-5;
 
 /** A composite body: groups whose meshes abut (share a boundary) and together
  *  form one body, for example a tower standing on the off-body ground. TIOGA

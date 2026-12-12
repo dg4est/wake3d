@@ -69,18 +69,21 @@ the off-body ground plane, or two blocks that meet at a face. TIOGA then
 searches their cells with a wider tolerance, so that points lying on the
 shared boundary find a donor, and it does not report their wall nodes there
 as holes. The C driver had this hard-coded (two body tags, tolerance 1e-6);
-here it is read from the input file:
+here it is read from the input file, and the default tolerance is 1e-5:
 
 ```
 number_composite_bodies: 1      # default 0: none
 composite0: 2 3 4               # <n> <group> ... : the n groups of body 0
 composite_dominance0: 0 0       # optional, one per group: 1 = its cells always win as donors
-composite_search_tol0: 1.0e-6   # optional donor search tolerance (default 1.0e-6)
+composite_search_tol0: 1.0e-5   # optional donor search tolerance (default 1.0e-5)
 ```
 
 Every mesh (body tag) of a listed group belongs to the body. TIOGA applies
 the tolerance to a donor cell's interpolation weights, so it is relative to
-the cell size, and as a distance in its bounding-box search. This needs a TIOGA with `tioga_register_composite_body_`
+the cell size, and as a distance in its bounding-box search. It must exceed the
+gap between the meshes divided by the height of the cells there: a tower base that
+is level only to 3e-7 left false holes and orphan points at its foot with 1e-6, in
+cells less than about 0.3 high. This needs a TIOGA with `tioga_register_composite_body_`
 (searchTol and dominance flags); the driver stops with an error otherwise.
 
 ## In-situ visualization (Ascent)
