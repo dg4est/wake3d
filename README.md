@@ -89,6 +89,29 @@ is level only to 3e-7 left false holes and orphan points at its foot with 1e-6, 
 cells less than about 0.3 high. This needs a TIOGA with `tioga_register_composite_body_`
 (searchTol and dominance flags); the driver stops with an error otherwise.
 
+### Bodies that go into the ground
+
+On sloped or curved ground a body cannot stand on the background mesh's
+boundary. Let it go a little below the surface instead; its mesh need not be
+closed there:
+
+```
+number_buried_bases: 1           # default 0: none
+buried_base0: 5 -3               # <group> <direction> [<depth>]
+```
+
+`direction` is the coordinate axis into the ground (-3: down in z). TIOGA finds
+how deep the body's wall goes and prints it. The whole open edge of the wall
+must be below the ground, by a cell or two at least; the run stops with an error
+if it is not. The edge may be uneven. With `depth`, the last `depth` of the wall
+is taken to be in the ground all around instead, and the base may be uneven by a
+little less than half of it; TIOGA warns if the wall is not that deep. Every
+mesh of the group must reach into the ground. The body's nodes in the ground are
+holes. Such a group is not part of a composite body, and the background mesh
+must end at the ground. Around the point where the wall enters the ground,
+interpolation is of first order: keep the cells there small. This needs a TIOGA
+with `tioga_set_buried_base_`; the driver stops with an error otherwise.
+
 ## In-situ visualization (Ascent)
 
 `libwake3d_insitu.so` sends every rank's mesh and solution to

@@ -170,6 +170,11 @@ void Driver::initialize(const std::filesystem::path& input) {
     }
   }
 
+  // bodies that go into the ground: every mesh of the group, on every rank
+  for (const BuriedBaseSpec& spec : cfg_.buried_bases) {
+    for (int t = 1; t <= max_tag; ++t) tioga_->set_buried_base(spec.group * max_tag + t, spec.direction, spec.depth);
+  }
+
   OversetSettings s;
   s.dim = cfg_.dim;
   s.nfield = cfg_.nfield;

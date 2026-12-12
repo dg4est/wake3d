@@ -76,6 +76,13 @@ struct CompositeSpec {
   double search_tol = kCompositeSearchTol;
 };
 
+/** A group whose meshes' wall ends in the ground, open there (a tower on terrain). */
+struct BuriedBaseSpec {
+  int group = 0;
+  int direction = 0;   ///< coordinate axis into the ground: -3 is down in z
+  double depth = 0.0;  ///< how far the wall goes below the ground, at least, all around (0: TIOGA finds it)
+};
+
 struct Config {
   std::filesystem::path input_file;  ///< absolute path (the run changes into group directories)
 
@@ -83,6 +90,7 @@ struct Config {
   int nfield = 5;  ///< solution fields exchanged per point (default dim+2)
   std::vector<GroupSpec> groups;
   std::vector<CompositeSpec> composites;  ///< abutting-mesh bodies (empty: none)
+  std::vector<BuriedBaseSpec> buried_bases;  ///< bodies that go into the ground (empty: none)
   std::vector<std::string> solver_libs;  ///< indexed by solver id
   std::string tioga_lib;
   std::string insitu_lib;  ///< optional in-situ library (empty: off)

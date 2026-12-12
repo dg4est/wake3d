@@ -48,6 +48,7 @@ TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
   band_count_ = lib_.optional<BandCountFn>("tioga_getslidingbandcount_");
   setcomposite_ = lib_.optional<IntPtrFn>("tioga_setcomposite_");
   register_composite_ = lib_.optional<RegisterCompositeFn>("tioga_register_composite_body_");
+  set_buried_base_ = lib_.optional<SetBuriedBaseFn>("tioga_set_buried_base_");
 }
 
 TiogaPlugin::~TiogaPlugin() { destroy(); }
@@ -141,6 +142,11 @@ void TiogaPlugin::register_composite_body(int index, const std::vector<int>& bod
   std::vector<int> tags(body_tags), dom(dominance);
   int count = static_cast<int>(tags.size());
   register_composite_(&index, tags.data(), dom.data(), &count, &search_tol);
+}
+
+void TiogaPlugin::set_buried_base(int body_tag, int direction, double depth) const {
+  if (!set_buried_base_) throw Error("buried_base needs a TIOGA with tioga_set_buried_base_", true);
+  set_buried_base_(&body_tag, &direction, &depth);
 }
 
 void TiogaPlugin::data_update(double* q, int nvar) const { dataupdate_(q, &nvar, kRow); }

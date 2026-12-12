@@ -1,5 +1,7 @@
 #include "wake3d/config.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <sstream>
 
 #include "wake3d/log.hpp"
@@ -52,7 +54,7 @@ SlidingInterfaceSpec parse_sliding(const std::string& text, int i, int ngroups) 
 
 /** Every input key the driver reads, so typos can be reported. Per-group and
  *  per-solver keys are matched by stem. */
-void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncomposites) {
+void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncomposites, int nburied) {
   static constexpr const char* scalar[] = {
       "number_groups", "number_solver_so_files", "number_sliding_interfaces", "dimension", "number_fields", "regrid_interval",
       "plot_interval", "restart_counter", "atm_group", "number_time_steps", "off_body_group", "ncyc",
@@ -60,7 +62,7 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncompos
       "visit_so_file", "insitu_so_file", "insitu_input_file", "solver_shutdown", "overset_verbose_flag",
       "overset_stat_output", "overset_stat_holemap", "overset_time_register",
       "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update",
-      "number_composite_bodies", "overset_exchange"};
+      "number_composite_bodies", "number_buried_bases", "overset_exchange"};
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
   for (int g = 0; g < ngroups; ++g) {
     for (const char* stem : {"group", "translation", "receptor_only", "tacc", "restart_replicate_transform",
@@ -74,6 +76,7 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncompos
   for (int b = 0; b < ncomposites; ++b) {
     for (const char* stem : {"composite", "composite_dominance", "composite_search_tol"}) (void)in.get_string(key(stem, b));
   }
+  for (int b = 0; b < nburied; ++b) (void)in.get_string(key("buried_base", b));
 }
 
 /** composite{#}: <n> <group> ... (n groups), composite_dominance{#}: <n flags>,
@@ -106,6 +109,44 @@ std::vector<CompositeSpec> read_composites(const InputFile& in, int ngroups) {
       throw Error(log::format("composite_search_tol%d must not be negative: %g", b, spec.search_tol), true);
     }
     out.push_back(std::move(spec));
+  }
+  return out;
+}
+
+/** buried_base{#}: <group> <direction> [<depth>]. */
+std::vector<BuriedBaseSpec> read_buried_bases(const InputFile& in, int ngroups, int dim,
+                                              const std::vector<CompositeSpec>& composites) {
+  const int n = in.get_int_or("number_buried_bases", 0);
+  if (n < 0) throw Error(log::format("number_buried_bases must not be negative: %d", n), true);
+  std::vector<BuriedBaseSpec> out;
+  for (int b = 0; b < n; ++b) {
+    const std::string k = key("buried_base", b);
+    const auto text = in.get_string(k);
+    if (!text) throw Error(log::format("mandatory keyword '%s:' not found (number_buried_bases: %d)", k.c_str(), n), true);
+    BuriedBaseSpec spec;
+    std::istringstream is(*text);
+    std::string rest;
+    bool ok = static_cast<bool>(is >> spec.group >> spec.direction);
+    const bool given = ok && !(is >> std::ws).eof();
+    if (given) ok = static_cast<bool>(is >> spec.depth) && !(is >> rest);
+    if (!ok) throw Error(log::format("%s: expected <group> <direction> [<depth>]: '%s'", k.c_str(), text->c_str()), true);
+    if (spec.group < 0 || spec.group >= ngroups) {
+      throw Error(log::format("%s: group %d is not in 0..%d", k.c_str(), spec.group, ngroups - 1), true);
+    }
+    if (spec.direction == 0 || std::abs(spec.direction) > dim) {
+      throw Error(log::format("%s: direction %d is not an axis (-%d..%d, not 0)", k.c_str(), spec.direction, dim, dim), true);
+    }
+    if (given && !(spec.depth > 0.0)) throw Error(log::format("%s: the depth must be positive: %g", k.c_str(), spec.depth), true);
+    for (const BuriedBaseSpec& other : out) {
+      if (other.group == spec.group) throw Error(log::format("%s: group %d is listed twice", k.c_str(), spec.group), true);
+    }
+    for (const CompositeSpec& c : composites) {
+      if (std::find(c.groups.begin(), c.groups.end(), spec.group) != c.groups.end()) {
+        log::warn("%s: group %d is also in a composite body; a buried body overlaps the ground's mesh and does not "
+                  "abut it", k.c_str(), spec.group);
+      }
+    }
+    out.push_back(spec);
   }
   return out;
 }
@@ -239,6 +280,7 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   }
   c.tioga_lib = in.require_string("tioga_so_file");
   c.composites = read_composites(in, ngroups);
+  c.buried_bases = read_buried_bases(in, ngroups, c.dim, c.composites);
 
   if (auto v = in.get_doubles(key("translation", c.group), 3)) {
     c.translation = {(*v)[0], (*v)[1], (*v)[2]};
@@ -270,7 +312,8 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   }
 
   if (log::is_root()) {
-    mark_known_keys(in, ngroups, nsolvers, static_cast<int>(c.composites.size()));
+    mark_known_keys(in, ngroups, nsolvers, static_cast<int>(c.composites.size()),
+                    static_cast<int>(c.buried_bases.size()));
     for (const auto& [k, line] : in.duplicate_keys()) {
       log::warn("%s line %d: '%s:' appears again; the first value is used", in.name().c_str(), line,
                 k.c_str());
@@ -317,6 +360,11 @@ void Config::print_options() const {
     }
     log::info(" composite%zu: groups%s, dominance%s, search_tol %g", b, members.c_str(), dom.c_str(),
               composites[b].search_tol);
+  }
+  for (std::size_t b = 0; b < buried_bases.size(); ++b) {
+    const BuriedBaseSpec& s = buried_bases[b];
+    log::info(" buried_base%zu: group %d, direction %d, depth %s", b, s.group, s.direction,
+              s.depth > 0.0 ? log::format("%g", s.depth).c_str() : "found by TIOGA");
   }
   log::info("+==========================================+");
   log::info(" ");

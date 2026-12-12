@@ -66,6 +66,8 @@ class TiogaPlugin {
    *  1 makes that mesh's cells always win as donors. */
   void register_composite_body(int index, const std::vector<int>& body_tags, const std::vector<int>& dominance,
                                double search_tol) const;
+  /** The walls of mesh \p body_tag end in the ground (optional in a TIOGA library). */
+  void set_buried_base(int body_tag, int direction, double depth) const;
   void preprocess_grids() const { preprocess_(); }
   void perform_connectivity() const { connect_(); }
   void perform_connectivity_high_order() const { connect_high_(); }
@@ -119,6 +121,7 @@ class TiogaPlugin {
   using RegisterSlidingFn = void(int*, int*, int*, int*, int*, int*, int*);
   using BandCountFn = void(int*, int*);
   using RegisterCompositeFn = void(int*, int*, int*, int*, double*);
+  using SetBuriedBaseFn = void(int*, int*, double*);
 
   SharedLibrary lib_;
   bool initialized_ = false;
@@ -149,6 +152,7 @@ class TiogaPlugin {
   BandCountFn* band_count_ = nullptr;
   IntPtrFn* setcomposite_ = nullptr;
   RegisterCompositeFn* register_composite_ = nullptr;
+  SetBuriedBaseFn* set_buried_base_ = nullptr;
 };
 
 }  // namespace wake3d
