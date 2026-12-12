@@ -17,6 +17,11 @@ class TiogaPlugin {
  public:
   using SearchFn = void(double*, int*, int*, int*);
   using IntersectFn = void(int*, int*);
+  using CountFacesFn = void(int*, int*);
+  using GetFacesFn = void(int*, int*, double*);
+  using SetFaceValuesFn = void(int*, int*, int*, int*, double*);
+  using CellsWithDataFn = void(int*);
+  using DonorGradientsFn = void(int*, double*, double*, int*, double*);
 
   TiogaPlugin() = default;
   explicit TiogaPlugin(const std::string& path);
@@ -36,6 +41,15 @@ class TiogaPlugin {
                      int* obc, int ntypes, const int* nv, const int* count, int* const* conn) const;
   void set_cell_iblank(int* iblank_cell) const { setcelliblank_(iblank_cell); }
   void set_high_order_callbacks(void* corn, void* crrn, void* dit, void* cdf, void* crc) const;
+  /** Face exchange of this rank's high-order grid, after
+   *  set_high_order_callbacks: it receives at the flux points of its overset
+   *  faces (tioga_set_face_callbacks_, optional in a TIOGA library). */
+  bool has_face_exchange() const { return set_faces_ != nullptr; }
+  void set_face_callbacks(CountFacesFn* count, GetFacesFn* get, SetFaceValuesFn* set, CellsWithDataFn* data) const;
+  /** Gradients at the overset faces: \p donor gives those of this rank's
+   *  high-order grid as a donor, \p set takes those at its faces (either may be
+   *  null). Does nothing with a TIOGA that has no tioga_set_face_gradient_callbacks_. */
+  void set_face_gradient_callbacks(DonorGradientsFn* donor, SetFaceValuesFn* set) const;
   void set_p4est() const { set_p4est_(); }
   void set_p4est_search_callback(SearchFn* search, IntersectFn* intersect) const;
   /** TIOGA keeps the pointers (which may be null). */
@@ -81,6 +95,8 @@ class TiogaPlugin {
   using RegisterGridFn = void(int*, int*, double*, int*, int*, int*, int*, int*, int*, ...);
   using HighOrderFn = void(void*, void*, void*, void*, void*);
   using SearchCbFn = void(SearchFn*, IntersectFn*);
+  using SetFacesFn = void(CountFacesFn*, GetFacesFn*, SetFaceValuesFn*, CellsWithDataFn*);
+  using SetFaceGradientsFn = void(DonorGradientsFn*, SetFaceValuesFn*);
   using ResolutionsFn = void(double*, double*);
   using DataUpdateFn = void(double*, int*, char*);
   using CouplingMeshFn = void(int*, int*, int*, double*, int*, ...);
@@ -99,6 +115,8 @@ class TiogaPlugin {
   RegisterGridFn* registergrid_ = nullptr;
   IntPtrFn* setcelliblank_ = nullptr;
   HighOrderFn* set_highorder_ = nullptr;
+  SetFacesFn* set_faces_ = nullptr;
+  SetFaceGradientsFn* set_face_gradients_ = nullptr;
   VoidFn* set_p4est_ = nullptr;
   SearchCbFn* set_search_cb_ = nullptr;
   ResolutionsFn* setresolutions_ = nullptr;

@@ -180,6 +180,7 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.atm_mode = atm_mode_;
   s.high_order_group = mesh.is_high_order();
   s.high_order_mode = comm_.any(s.high_order_group);
+  s.face_exchange = cfg_.face_exchange;
   s.receptor_only = cfg_.receptor_only;
   s.group = cfg_.group;
   s.sliding = cfg_.sliding;

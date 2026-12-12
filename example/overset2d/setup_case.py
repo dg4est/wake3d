@@ -5,7 +5,8 @@ Sets up a 2D overset case for wake3d with dg4est 2D in both groups
 
   cylinder  group0: Cartesian off-body grid [-4,4]^2 (p4est), characteristic
                     boundaries;
-            group1: unstructured annulus around a cylinder (Gmsh), slip wall at
+            group1: unstructured annulus around a cylinder (Gmsh), slip wall
+                    (with --reynolds viscous, no-slip adiabatic wall) at
                     r = 0.5 ("WALL"), overset boundary at r = 1.2 ("FARFIELD").
   vortex    group0: periodic Cartesian off-body grid [-10,10]^2;
             group1: unstructured block [-3,3]^2 whose whole boundary is overset.
@@ -111,45 +112,64 @@ def main():
     ap.add_argument("-p", type=int, default=2, help="polynomial degree (default 2)")
     ap.add_argument("--np", type=int, default=2, help="ranks per group (default 2)")
     ap.add_argument("--steps", type=int, default=None, help="time steps (cylinder 400, vortex 200)")
+    ap.add_argument("--exchange", choices=["volume", "face"], default="volume",
+                    help="where dg4est receives: solution points of receptor cells, or flux points of overset faces")
+    ap.add_argument("--refine", type=int, default=0, help="halve the cell sizes of both grids this many times")
+    ap.add_argument("--dt", type=float, default=None,
+                    help="time between exchanges (cylinder 0.02, vortex 0.05); the default --steps keep the end time")
+    ap.add_argument("--amr", type=int, default=0, metavar="LEVELS",
+                    help="refine the background around the vortex, or where the density around the cylinder varies, "
+                         "regridding every 10 steps")
+    ap.add_argument("--reynolds", type=float, default=None, help="cylinder: viscous flow at this Reynolds number")
     ap.add_argument("--single", action="store_true", help="vortex: the background grid alone")
     o = ap.parse_args()
+    n = 2 ** o.refine
+    dt = o.dt or (0.02 if o.case == "cylinder" else 0.05)
 
     template = os.path.join(o.dg4est, "example", "input.dg4est.v3")
     for g in ("group0", "group1"):
         os.makedirs(os.path.join(o.dir, g), exist_ok=True)
     common = {"log_display": 5, "checkpoint_interval": 100000, "regrid_interval": 100000,
+              # the template's names of these patches match "WALL"
+              "es_adiabatic_wall0": "'none'", "es_isothermal_wall0": "'none'",
               "min_amr_level": 0, "max_amr_level": 0, "pdegree_min": o.p, "pdegree_max": o.p}
     if o.case == "cylinder":
-        steps = o.steps or 400
-        common.update({"mach": 0.2, "initial_condition": 0, "bc_initial_condition": 0, "wake3d_dt": 0.02,
-                       "visualization_interval": 1, "flowstatistics_interval": 1})
+        steps = o.steps or round(8.0 / dt)
+        common.update({"mach": 0.2, "initial_condition": 0, "bc_initial_condition": 0, "wake3d_dt": dt,
+                       "visualization_interval": 1, "flowstatistics_interval": 1, "forces_comp": 1})
+        if o.reynolds:
+            common.update({"iturb": 1, "reynolds_num": o.reynolds})
         dg4est_input(template, os.path.join(o.dir, "group0", "input.dg4est.v3"), dict(common, **{
-            "nelem": "32 32 1", "domain_lo": "-4.0 -4.0 0.0", "domain_hi": "4.0 4.0 1.0",
+            "nelem": "%d %d 1" % (32 * n, 32 * n), "domain_lo": "-4.0 -4.0 0.0", "domain_hi": "4.0 4.0 1.0",
             "periodic_flag": "0 0 0", "unstructured_flag": 0,
-            "bc_xlo": 4, "bc_xhi": 4, "bc_ylo": 4, "bc_yhi": 4}))
-        annulus(os.path.join(o.dir, "group1", "annulus.msh"), 64, 12)
+            "bc_xlo": 4, "bc_xhi": 4, "bc_ylo": 4, "bc_yhi": 4},
+            **({"max_amr_level": o.amr, "tag0": "5 0.03"} if o.amr else {})))
+        annulus(os.path.join(o.dir, "group1", "annulus.msh"), 64 * n, 12 * n)
         dg4est_input(template, os.path.join(o.dir, "group1", "input.dg4est.v3"), dict(common, **{
             "periodic_flag": "0 0 0", "unstructured_flag": 1, "unstructured_file": "annulus.msh",
             "wake3d_wbc": "'WALL'", "wake3d_obc": "'FARFIELD'",
-            "slip_wall0": "'WALL'", "characteristic0": "'FARFIELD'"}))
+            "slip_wall0": "'none'" if o.reynolds else "'WALL'", "no_slip_wall0": "'WALL'" if o.reynolds else "'none'",
+            "characteristic0": "'FARFIELD'"}))
         groups = 2
     else:
-        steps = o.steps or 200
-        common.update({"mach": 0.5, "initial_condition": 1, "bc_initial_condition": 1, "wake3d_dt": 0.05,
+        steps = o.steps or round(10.0 / dt)
+        common.update({"mach": 0.5, "initial_condition": 1, "bc_initial_condition": 1, "wake3d_dt": dt,
                        "analytic_solution_norm": 1, "visualization_interval": 100000,
                        "flowstatistics_interval": 10})
         dg4est_input(template, os.path.join(o.dir, "group0", "input.dg4est.v3"), dict(common, **{
-            "nelem": "16 16 1", "domain_lo": "-10.0 -10.0 0.0", "domain_hi": "10.0 10.0 1.0",
-            "periodic_flag": "1 1 0", "unstructured_flag": 0}))
-        block(os.path.join(o.dir, "group1", "block.msh"), 3.0, 8)
+            "nelem": "%d %d 1" % (16 * n, 16 * n), "domain_lo": "-10.0 -10.0 0.0", "domain_hi": "10.0 10.0 1.0",
+            "periodic_flag": "1 1 0", "unstructured_flag": 0},
+            **({"max_amr_level": o.amr, "tag0": "3 0.02"} if o.amr else {})))
+        block(os.path.join(o.dir, "group1", "block.msh"), 3.0, 8 * n)
         dg4est_input(template, os.path.join(o.dir, "group1", "input.dg4est.v3"), dict(common, **{
             "periodic_flag": "0 0 0", "unstructured_flag": 1, "unstructured_file": "block.msh",
             "wake3d_obc": "'FARFIELD'", "characteristic0": "'FARFIELD'"}))
         groups = 1 if o.single else 2
 
-    lines = ["dimension: 2", "regrid_interval: -1", "plot_interval: %d" % (steps if o.case == "vortex" else 100),
+    lines = ["dimension: 2", "regrid_interval: %d" % (10 if o.amr else -1), "plot_interval: %d" % (steps if o.case == "vortex" else 100),
              "restart_counter: 0", "ncyc: 1", "atm_group: -1", "off_body_group: 0",
              "number_time_steps: %d" % steps, "overset_stat_output: 1",
+             "overset_exchange: %s" % o.exchange,
              "tioga_so_file: %s" % os.path.join(os.path.abspath(o.tioga_lib), "libtioga.so"),
              "number_solver_so_files: 1",
              "so0: %s" % os.path.join(os.path.abspath(o.dg4est_lib), "libdg4est2d.so"),

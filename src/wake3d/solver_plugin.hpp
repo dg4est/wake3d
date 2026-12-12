@@ -39,6 +39,13 @@ class SolverPlugin {
   using SlidingCountFn = void(int*);
   using SlidingNodesFn = void(int*, int*, int*, int**);
   using SetFlagFn = void(int*);
+  using CountFacesFn = void(int*, int*);
+  using GetFacesFn = void(int*, int*, double*);
+  using SetFaceValuesFn = void(int*, int*, int*, int*, double*);
+  using CellsWithDataFn = void(int*);
+  using FaceCallbacksFn = void(CountFacesFn**, GetFacesFn**, SetFaceValuesFn**, CellsWithDataFn**);
+  using DonorGradientsFn = void(int*, double*, double*, int*, double*);
+  using FaceGradientCallbacksFn = void(DonorGradientsFn**, SetFaceValuesFn**);
 
   SolverPlugin() = default;
   /** Loads the library and its functions; throws if a required one is missing. */
@@ -78,6 +85,13 @@ class SolverPlugin {
   bool has_bounding_box_intersection() const { return bbox_ != nullptr; }
   /** 1 for each box that intersects this rank's part of the mesh. */
   void bounding_box_intersection(int nbox, double* lo, double* hi, int* flags) const;
+  /** driver_interface_get_face_callbacks: switches a high-order solver to
+   *  receiving at its overset faces (TIOGA's face callbacks). False if it has
+   *  no such function or its settings do not allow it. */
+  bool face_callbacks(CountFacesFn*& count, GetFacesFn*& get, SetFaceValuesFn*& set, CellsWithDataFn*& data) const;
+  /** driver_interface_get_face_gradient_callbacks: the solver's donor gradients
+   *  and where it takes those at its overset faces; null if it lacks either. */
+  void face_gradient_callbacks(DonorGradientsFn*& donor, SetFaceValuesFn*& set) const;
   BasisFn* basis_and_derivative() const { return basis_; }
   /** driver_interface_shutdown, if the solver has it. */
   void shutdown() const { if (shutdown_) shutdown_(); }
@@ -109,6 +123,8 @@ class SolverPlugin {
   SlidingCountFn* sliding_count_ = nullptr;
   SlidingNodesFn* sliding_nodes_ = nullptr;
   SetFlagFn* set_restart_replicate_ = nullptr;
+  FaceCallbacksFn* face_callbacks_ = nullptr;
+  FaceGradientCallbacksFn* face_gradient_callbacks_ = nullptr;
   BasisFn* basis_ = nullptr;
   VoidFn* shutdown_ = nullptr;
 };

@@ -110,6 +110,14 @@ void test_config() {
         (wake3d::overset_mask::time_conn | wake3d::overset_mask::stat_output));
   (void)in2;
 
+  // exchange mode of the high-order grids
+  CHECK(!c.face_exchange);
+  CHECK(Config::load(InputFile::parse(text + "overset_exchange: face\n", "cfg"), "input.wake3d", 0, 5).face_exchange);
+  CHECK(!Config::load(InputFile::parse(text + "overset_exchange: volume\n", "cfg"), "input.wake3d", 0, 5).face_exchange);
+  CHECK(throws([&] {
+    (void)Config::load(InputFile::parse(text + "overset_exchange: faces\n", "cfg"), "input.wake3d", 0, 5);
+  }));
+
   // composite bodies (abutting meshes)
   CHECK(c.composites.empty());
   const auto inc = InputFile::parse(text +
