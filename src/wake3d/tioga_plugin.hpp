@@ -50,6 +50,10 @@ class TiogaPlugin {
    *  high-order grid as a donor, \p set takes those at its faces (either may be
    *  null). Does nothing with a TIOGA that has no tioga_set_face_gradient_callbacks_. */
   void set_face_gradient_callbacks(DonorGradientsFn* donor, SetFaceValuesFn* set) const;
+  /** High-order grid that receives at its receptor cells: a cell without a
+   *  current solution is filled when it becomes a field cell. Does nothing with a
+   *  TIOGA that has no tioga_set_cells_with_data_callback_. */
+  void set_cells_with_data_callback(CellsWithDataFn* data) const;
   void set_p4est() const { set_p4est_(); }
   void set_p4est_search_callback(SearchFn* search, IntersectFn* intersect) const;
   /** TIOGA keeps the pointers (which may be null). */
@@ -67,8 +71,13 @@ class TiogaPlugin {
   void perform_connectivity_high_order() const { connect_high_(); }
   void data_update(double* q, int nvar) const;
   /** As data_update, for data that is not the flow solution: values for overset
-   *  faces are not handed to the solver. */
-  void data_update_no_faces(double* q, int nvar) const;
+   *  faces are not handed to the solver. fill: fill the same new field cells and
+   *  nodes as the last data_update did (see last_fill). */
+  void data_update_no_faces(double* q, int nvar, bool fill = false) const;
+  /** True if the last data_update filled cells or nodes that were holes and are
+   *  field ones now (on any rank); nodes: this rank's (0-based). False with a
+   *  TIOGA that has no tioga_last_fill_. */
+  bool last_fill(std::vector<int>& nodes) const;
 
   // coupling meshes (regrid_surface)
   bool has_coupling_meshes() const;
@@ -100,8 +109,10 @@ class TiogaPlugin {
   using SearchCbFn = void(SearchFn*, IntersectFn*);
   using SetFacesFn = void(CountFacesFn*, GetFacesFn*, SetFaceValuesFn*, CellsWithDataFn*);
   using SetFaceGradientsFn = void(DonorGradientsFn*, SetFaceValuesFn*);
+  using SetCellsWithDataFn = void(CellsWithDataFn*);
   using ResolutionsFn = void(double*, double*);
   using DataUpdateFn = void(double*, int*, char*);
+  using LastFillFn = void(int*, int*, const int**);
   using CouplingMeshFn = void(int*, int*, int*, double*, int*, ...);
   using DefineMappingFn = void(int*, int*, int*, int*, int*);
   using MapDataFn = void(int*, double*, double*, int*, char*);
@@ -120,6 +131,9 @@ class TiogaPlugin {
   HighOrderFn* set_highorder_ = nullptr;
   SetFacesFn* set_faces_ = nullptr;
   SetFaceGradientsFn* set_face_gradients_ = nullptr;
+  SetCellsWithDataFn* set_cells_with_data_ = nullptr;
+  LastFillFn* last_fill_ = nullptr;
+  DataUpdateFn* fill_ = nullptr;  // tioga_dataupdate_fill_
   VoidFn* set_p4est_ = nullptr;
   SearchCbFn* set_search_cb_ = nullptr;
   ResolutionsFn* setresolutions_ = nullptr;

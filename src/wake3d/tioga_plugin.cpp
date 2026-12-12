@@ -27,6 +27,9 @@ TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
   setcelliblank_ = lib_.required<IntPtrFn>("tioga_setcelliblank_");
   set_highorder_ = lib_.required<HighOrderFn>("tioga_set_highorder_callback_");
   set_faces_ = lib_.optional<SetFacesFn>("tioga_set_face_callbacks_");
+  set_cells_with_data_ = lib_.optional<SetCellsWithDataFn>("tioga_set_cells_with_data_callback_");
+  last_fill_ = lib_.optional<LastFillFn>("tioga_last_fill_");
+  fill_ = lib_.optional<DataUpdateFn>("tioga_dataupdate_fill_");
   set_face_gradients_ = lib_.optional<SetFaceGradientsFn>("tioga_set_face_gradient_callbacks_");
   set_p4est_ = lib_.required<VoidFn>("tioga_set_p4est_");
   set_search_cb_ = lib_.required<SearchCbFn>("tioga_set_p4est_search_callback_");
@@ -117,6 +120,10 @@ void TiogaPlugin::set_face_gradient_callbacks(DonorGradientsFn* donor, SetFaceVa
   set_face_gradients_(donor, set ? &set_face_gradients : nullptr);
 }
 
+void TiogaPlugin::set_cells_with_data_callback(CellsWithDataFn* data) const {
+  if (set_cells_with_data_) set_cells_with_data_(data);
+}
+
 void TiogaPlugin::set_p4est_search_callback(SearchFn* search, IntersectFn* intersect) const {
   set_search_cb_(search, intersect);
 }
@@ -138,9 +145,19 @@ void TiogaPlugin::register_composite_body(int index, const std::vector<int>& bod
 
 void TiogaPlugin::data_update(double* q, int nvar) const { dataupdate_(q, &nvar, kRow); }
 
-void TiogaPlugin::data_update_no_faces(double* q, int nvar) const {
+bool TiogaPlugin::last_fill(std::vector<int>& nodes) const {
+  nodes.clear();
+  if (!last_fill_ || !fill_) return false;
+  int global = 0, count = 0;
+  const int* list = nullptr;
+  last_fill_(&global, &count, &list);
+  nodes.assign(list, list + count);
+  return global > 0;
+}
+
+void TiogaPlugin::data_update_no_faces(double* q, int nvar, bool fill) const {
   deliver_faces = false;
-  dataupdate_(q, &nvar, kRow);
+  (fill ? fill_ : dataupdate_)(q, &nvar, kRow);
   deliver_faces = true;
 }
 

@@ -283,6 +283,20 @@ void driver_interface_get_face_gradient_callbacks(
     void (**set_face_gradients)(int *, int *, int *, int *, double *));
 ```
 
+With the default exchange (`volume`) receptor cells do have a solution, but a hole
+does not, and it can become a field cell without having been a receptor cell first.
+A solver that returns `cells_with_data` through this optional call (and a TIOGA with
+`tioga_set_cells_with_data_callback_`) gets such cells filled in the same way:
+
+```c
+void driver_interface_get_cells_with_data_callback(void (**cells_with_data)(int *));
+```
+
+Low-order (node-based) solvers need nothing for this: TIOGA itself remembers which
+of their nodes were holes and fills those that become field nodes, as long as the
+mesh keeps its connectivity. The turbulence exchange below fills the same nodes. A
+solver that stores older time levels should reset them at such a node.
+
 ## Turbulence variables
 
 The data update exchanges the flow variables (`number_fields:`). A solver keeps

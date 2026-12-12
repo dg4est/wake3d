@@ -41,6 +41,7 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
   face_callbacks_ = lib_.optional<FaceCallbacksFn>("driver_interface_get_face_callbacks");
   face_gradient_callbacks_ =
       lib_.optional<FaceGradientCallbacksFn>("driver_interface_get_face_gradient_callbacks");
+  cells_with_data_ = lib_.optional<CellsWithDataCallbackFn>("driver_interface_get_cells_with_data_callback");
   turb_data_ = lib_.optional<TurbDataFn>("driver_interface_get_turb_data");
 
   // sliding boundaries: both functions or neither
@@ -80,6 +81,12 @@ void SolverPlugin::face_gradient_callbacks(DonorGradientsFn*& donor, SetFaceValu
   donor = nullptr;
   set = nullptr;
   if (face_gradient_callbacks_) face_gradient_callbacks_(&donor, &set);
+}
+
+SolverPlugin::CellsWithDataFn* SolverPlugin::cells_with_data() const {
+  CellsWithDataFn* data = nullptr;
+  if (cells_with_data_) cells_with_data_(&data);
+  return data;
 }
 
 TurbulenceView SolverPlugin::turbulence() const {

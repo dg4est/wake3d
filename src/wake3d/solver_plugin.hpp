@@ -47,6 +47,7 @@ class SolverPlugin {
   using FaceCallbacksFn = void(CountFacesFn**, GetFacesFn**, SetFaceValuesFn**, CellsWithDataFn**);
   using DonorGradientsFn = void(int*, double*, double*, int*, double*);
   using FaceGradientCallbacksFn = void(DonorGradientsFn**, SetFaceValuesFn**);
+  using CellsWithDataCallbackFn = void(CellsWithDataFn**);
   using TurbDataFn = void(int*, int*, int*, double**);
 
   SolverPlugin() = default;
@@ -94,6 +95,9 @@ class SolverPlugin {
   /** driver_interface_get_face_gradient_callbacks: the solver's donor gradients
    *  and where it takes those at its overset faces; null if it lacks either. */
   void face_gradient_callbacks(DonorGradientsFn*& donor, SetFaceValuesFn*& set) const;
+  /** driver_interface_get_cells_with_data_callback: which cells have a current
+   *  solution, for the exchange at receptor cells; null if the solver lacks it. */
+  CellsWithDataFn* cells_with_data() const;
   /** driver_interface_get_turb_data: no variables if the solver lacks it. */
   TurbulenceView turbulence() const;
   BasisFn* basis_and_derivative() const { return basis_; }
@@ -129,6 +133,7 @@ class SolverPlugin {
   SetFlagFn* set_restart_replicate_ = nullptr;
   FaceCallbacksFn* face_callbacks_ = nullptr;
   FaceGradientCallbacksFn* face_gradient_callbacks_ = nullptr;
+  CellsWithDataCallbackFn* cells_with_data_ = nullptr;
   TurbDataFn* turb_data_ = nullptr;
   BasisFn* basis_ = nullptr;
   VoidFn* shutdown_ = nullptr;
