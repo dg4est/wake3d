@@ -283,6 +283,40 @@ void driver_interface_get_face_gradient_callbacks(
     void (**set_face_gradients)(int *, int *, int *, int *, double *));
 ```
 
+## Turbulence variables
+
+The data update exchanges the flow variables (`number_fields:`). A solver keeps
+its turbulence variables apart from them, and its receptor nodes keep the
+turbulence values they had, unless its group asks for them:
+
+```
+accept_turbulence0: 1            # group 0's receptors take their donors' turbulence variables
+turbulence_value0: 1.0e-3        # optional, one value per variable: where the donor has none
+```
+
+* A donor gives its values if it runs the same model. Spalart-Allmaras (4) and
+  DES (7) count as one model; nothing is converted between different models.
+* With any other donor (another model, laminar, LES) the receptor takes
+  `turbulence_value<g>`, or keeps its own value if that is not given. If some
+  nodes of that donor cell are receptors themselves, served by a grid that runs
+  the model, the receptor takes their values instead.
+* Groups that share a model must use the same reference values, as for the flow
+  variables. `turbulence_value<g>` is in the solver's variables.
+* A group whose solver has no turbulence variables cannot accept them: the run
+  stops. A group gives its values to others whether or not it accepts any.
+
+The solver needs one optional call. It is asked again before every exchange, and
+the receptor values are written to its array:
+
+```c
+/* model equations (0: none), values stored per node (>= equations), model id
+ * (4 SA, 5 k-omega, 6 SST, 7 DES), values in the node order of the solution */
+void driver_interface_get_turb_data(int *nvar, int *stride, int *model, double **values);
+```
+
+Only solvers with values at nodes take part; high-order groups give and take none.
+The first exchange prints how many receptors were served.
+
 ## Off-body refinement around the near-body surfaces
 
 By default the off-body solver refines its grid around the inter-grid boundary

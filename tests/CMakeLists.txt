@@ -33,7 +33,13 @@ if(WAKE3D_TEST_TIOGA_LIB)
   # an interface naming a boundary the solver does not have stops the run
   add_test(NAME sliding_missing_boundary
            COMMAND ${run_case} ${CMAKE_CURRENT_BINARY_DIR}/sliding_missing overlap 1 2)
-  set_tests_properties(sliding_overlap sliding_abutting PROPERTIES PASS_REGULAR_EXPRESSION
+  # the turbulence variables of two halves, in a background without any
+  add_test(NAME turbulence_exchange COMMAND ${run_case} ${CMAKE_CURRENT_BINARY_DIR}/turbulence_exchange overlap 1 1 both)
+  add_test(NAME turbulence_models COMMAND ${run_case} ${CMAKE_CURRENT_BINARY_DIR}/turbulence_models overlap 1 1 models)
+  add_test(NAME turbulence_missing COMMAND ${run_case} ${CMAKE_CURRENT_BINARY_DIR}/turbulence_missing overlap 1 1 missing)
+  set_tests_properties(turbulence_missing PROPERTIES PASS_REGULAR_EXPRESSION
+                       "the solver of group 0 has no turbulence variables")
+  set_tests_properties(sliding_overlap sliding_abutting turbulence_exchange turbulence_models PROPERTIES PASS_REGULAR_EXPRESSION
                        "fake solver 2: [0-9]+ steps checked.*OK" FAIL_REGULAR_EXPRESSION "FAILED|[Ee]rror:|ERROR|Abort")
   set_tests_properties(sliding_missing_boundary PROPERTIES PASS_REGULAR_EXPRESSION
                        "no solver reports nodes for boundary 2 of body 1 in group 2")

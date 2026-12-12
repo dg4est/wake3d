@@ -18,7 +18,14 @@
  * the driver's data update brought (receptors exact; band receptors served by
  * the other half only; background cut inside the sphere; no holes in the
  * halves; interface nodes receptors in overlap mode, field nodes when abutting),
- * then moves the mesh and resets the solution. driver_interface_shutdown
+ * With `turbulence <model>` a half also has two turbulence variables (and a third
+ * stored value the exchange must leave alone): variable 0 is linear in x and
+ * variable 1 adds the group's offset, as fields 0 and 1. `turbulence_expect` says
+ * what its receptors must hold: `exchange` (accepted from the other half, the
+ * prescribed values 7 8 from the background), `prescribed` (no donor runs the
+ * model: 7 8, unless values of its own come back through the donor's receptors) or `own` (nothing accepted).
+ *
+ * The step then moves the mesh and resets the solution. driver_interface_shutdown
  * reports and aborts the run if any check failed.
  */
 #include <mpi.h>
@@ -36,7 +43,8 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kWall = 0.5, kOuter = 1.2;
-constexpr int kNfield = 5, kNr = 8;
+constexpr int kNfield = 5, kNr = 8, kTurbStride = 3;
+constexpr double kPrescribed[2] = {7, 8}, kUntouched = -5;
 enum Kind { Background, Blade, Hub };
 
 struct State {
@@ -48,7 +56,9 @@ struct State {
   double spin = 0.3, pitchAmplitude = 30 * kPi / 180;
   int step = 0;
 
-  std::vector<double> x0, xyz, soln;
+  int turbModel = 0;
+  std::string turbExpect = "own";
+  std::vector<double> x0, xyz, soln, turb;
   std::vector<int> hex, iblank, wall, outer, sliding, layer, row;
   int failures = 0, checkedSteps = 0;
   double worstError = 0;
@@ -167,7 +177,59 @@ void resetSolution() {
     q[0] = field(&S.xyz[3 * i]);
     q[1] = q[0] + offset();
     for (int k = 2; k < kNfield; k++) q[k] = 1.0;
+    if (S.turbModel) {
+      S.turb[kTurbStride * i] = q[0];
+      S.turb[kTurbStride * i + 1] = q[1];
+      S.turb[kTurbStride * i + 2] = kUntouched;
+    }
   }
+}
+
+/** The turbulence variables after the driver's data update. */
+void checkTurbulence() {
+  const size_t n = S.xyz.size() / 3;
+  long long bad[3] = {}, count[2] = {};  // bad: field node or third value changed, receptor, nothing to check
+  for (size_t i = 0; i < n; i++) {
+    const double f = field(&S.xyz[3 * i]);
+    const double* t = &S.turb[kTurbStride * i];
+    const bool own = std::fabs(t[0] - f) < 1e-9 && std::fabs(t[1] - f - offset()) < 1e-9;
+    if (t[2] != kUntouched || (S.iblank[i] != -1 && !own)) bad[0]++;
+    if (S.iblank[i] != -1) continue;
+    const bool prescribed = t[0] == kPrescribed[0] && t[1] == kPrescribed[1];
+    if (S.turbExpect == "own") {
+      if (!own) bad[1]++;
+    } else if (S.turbExpect == "prescribed") {
+      // or this half's own variables, back through receptors of the other half
+      // in the donor cell: their difference is then exactly this half's offset
+      // (at step 0 nodes of the halves coincide, and a value can come back unchanged)
+      if (prescribed) count[0]++;
+      else if (std::fabs(t[1] - t[0] - offset()) < 1e-9 && (!own || S.step == 0)) count[1]++;
+      else bad[1]++;
+    } else {
+      const double from = S.soln[kNfield * i + 1] - f;  // who served the flow solution
+      if (from < 1e-6) {  // the background
+        count[0]++;
+        if (!prescribed) bad[1]++;
+      } else if (S.row[i] && S.layer[i] + 3 <= kNr) {
+        count[1]++;
+        if (std::fabs(t[0] - f) > 1e-9 || own) bad[1]++;
+      }
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE, bad, 3, MPI_LONG_LONG, MPI_SUM, S.comm);
+  MPI_Allreduce(MPI_IN_PLACE, count, 2, MPI_LONG_LONG, MPI_SUM, S.comm);
+  if (S.turbExpect == "exchange" && (count[0] == 0 || count[1] == 0)) bad[2] = 1;
+  if (S.turbExpect == "prescribed" && count[0] == 0) bad[2] = 1;
+  const char* what[3] = {"turbulence values changed that are not receptors'", "receptors with wrong turbulence values",
+                         "turbulence exchange not exercised"};
+  for (int c = 0; c < 3; c++)
+    if (bad[c]) {
+      S.failures++;
+      if (S.rank == 0) std::printf("fake solver %d: step %d: FAILED: %lld %s\n", S.kind, S.step, bad[c], what[c]);
+    }
+  if (S.rank == 0)
+    std::printf("fake solver %d: step %d: turbulence (%s) %lld receptors prescribed, %lld from a donor\n",
+                S.kind, S.step, S.turbExpect.c_str(), count[0], count[1]);
 }
 
 /** The checks of one step, on the values the driver's data update brought. */
@@ -244,6 +306,8 @@ void driver_interface_initialize() {
     if (key == "kind") in >> kind;
     else if (key == "mode") in >> mode;
     else if (key == "rows") in >> S.rows;
+    else if (key == "turbulence") in >> S.turbModel;
+    else if (key == "turbulence_expect") in >> S.turbExpect;
     else if (key == "spin") in >> S.spin;
     else if (key == "pitch_amplitude_deg") {
       in >> S.pitchAmplitude;
@@ -257,6 +321,7 @@ void driver_interface_initialize() {
   const size_t n = S.x0.size() / 3;
   S.xyz.assign(3 * n, 0.0);
   S.soln.assign(kNfield * n, 0.0);
+  if (S.turbModel) S.turb.assign(kTurbStride * n, 0.0);
   S.iblank.assign(n, 1);
   move();
   resetSolution();
@@ -266,6 +331,7 @@ void driver_interface_steady_update(int*) {}
 
 void driver_interface_unsteady_update(int*) {
   check();
+  if (S.turbModel) checkTurbulence();
   S.step++;
   move();
   resetSolution();
@@ -297,6 +363,13 @@ void driver_interface_get_pointers(double** soln, double** xgeom, int** iblank, 
   *iobc = S.outer.data();
   *iblank_cell = nullptr;
   *a = *b = *c = *d = *e = nullptr;
+}
+
+void driver_interface_get_turb_data(int* nvar, int* stride, int* model, double** values) {
+  *nvar = S.turbModel ? 2 : 0;
+  *stride = kTurbStride;
+  *model = S.turbModel;
+  *values = S.turbModel ? S.turb.data() : nullptr;
 }
 
 void driver_interface_get_sliding_count(int* nsets) { *nsets = S.kind == Background ? 0 : 1; }

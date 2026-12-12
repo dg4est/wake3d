@@ -108,6 +108,12 @@ struct Config {
   std::array<double, 3> translation{0.0, 0.0, 0.0};
   bool receptor_only = false;
   bool time_accurate = true;
+  /** accept_turbulence<g>: 1 gives the group's receptors the turbulence
+   *  variables of donors that run the same model. */
+  bool accept_turbulence = false;
+  /** turbulence_value<g>: the values for receptors whose donor has none of them
+   *  (empty: they keep their own). */
+  std::vector<double> turbulence_value;
   /** restart_replicate_transform<g>: 1 makes the solver apply its replicate (placement)
    *  transform to the coordinates read from a restart file, so on a restart
    *  the file gives the change from the restarted position (e.g. the next

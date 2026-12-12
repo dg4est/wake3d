@@ -15,10 +15,13 @@ OversetCoupler::OversetCoupler(const mpi::Comm& comm, const TiogaPlugin& tioga, 
       tioga_(tioga),
       solver_(solver),
       s_(settings),
-      search_(std::make_unique<P4estSearch>(comm, solver, settings.dim, solver.has_bounding_box_intersection())) {}
+      search_(std::make_unique<P4estSearch>(comm, solver, settings.dim, solver.has_bounding_box_intersection())),
+      turbulence_(comm, tioga, solver, s_.nfield, s_.group, s_.high_order_group,
+                  s_.accept_turbulence, s_.turbulence_value) {}
 
 void OversetCoupler::set_mesh(const MeshView& mesh) {
   mesh_ = mesh;
+  turbulence_.set_mesh(mesh_);
   translate();
 }
 
@@ -252,6 +255,9 @@ void OversetCoupler::register_and_connect(bool user_resolution) {
   report_sliding();  // after the receptor-point decision, which may drop band receptors
 }
 
-void OversetCoupler::data_update() const { tioga_.data_update(mesh_.soln, s_.nfield); }
+void OversetCoupler::data_update() {
+  tioga_.data_update(mesh_.soln, s_.nfield);
+  turbulence_.update(mesh_);
+}
 
 }  // namespace wake3d

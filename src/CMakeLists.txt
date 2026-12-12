@@ -9,6 +9,7 @@ add_library(wake SHARED
   wake3d/tioga_plugin.cpp
   wake3d/sparse_exchange.cpp
   wake3d/p4est_search.cpp
+  wake3d/turbulence.cpp
   wake3d/overset.cpp
   wake3d/igbp.cpp
   wake3d/surface_regrid.cpp
