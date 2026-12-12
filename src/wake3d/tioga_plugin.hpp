@@ -66,6 +66,9 @@ class TiogaPlugin {
   void perform_connectivity() const { connect_(); }
   void perform_connectivity_high_order() const { connect_high_(); }
   void data_update(double* q, int nvar) const;
+  /** As data_update, for data that is not the flow solution: values for overset
+   *  faces are not handed to the solver. */
+  void data_update_no_faces(double* q, int nvar) const;
 
   // coupling meshes (regrid_surface)
   bool has_coupling_meshes() const;

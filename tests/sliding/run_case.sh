@@ -3,12 +3,15 @@
 # background (1 rank), group1 the blade half (2 ranks), group2 the hub half
 # (1 rank), joined by sliding interface 0.
 #
-# usage: run_case.sh <wake3d.mpi> <fake solver .so> <libtioga.so> <mpiexec> <dir> <mode> <rows> [boundary id]
+# usage: run_case.sh <wake3d.mpi> <fake solver .so> <libtioga.so> <mpiexec> <dir> <mode> <rows> [boundary id] [turbulence]
 #   mode: overlap or abutting; rows: cell rows each half reaches past z = 0;
 #   boundary id: the hub's boundary id named in the input (default 1; another
 #   id makes the driver stop with an error).
+#   turbulence: both (both halves run model 5 and accept; default: none),
+#   models (the blade's model is not the hub's, and only the blade accepts) or
+#   missing (the background, which has no model, accepts: stops with an error)
 set -e
-exe=$1 solver=$2 tioga=$3 mpiexec=$4 dir=$5 mode=$6 rows=$7 hubid=${8:-1}
+exe=$1 solver=$2 tioga=$3 mpiexec=$4 dir=$5 mode=$6 rows=$7 hubid=${8:-1} turb=${9:-none}
 rm -rf "$dir"
 mkdir -p "$dir"/group0 "$dir"/group1 "$dir"/group2
 cd "$dir"
@@ -30,4 +33,11 @@ EOF
 printf 'kind background\n' > group0/fake_solver.input
 printf 'kind blade\nmode %s\nrows %s\nspin 0.4\npitch_amplitude_deg 30\n' "$mode" "$rows" > group1/fake_solver.input
 printf 'kind hub\nmode %s\nrows %s\nspin 0.4\n' "$mode" "$rows" > group2/fake_solver.input
+turbulence() { printf 'turbulence %s\nturbulence_expect %s\n' "$2" "$3" >> group$1/fake_solver.input; }
+accept() { printf 'accept_turbulence%s: 1\nturbulence_value%s: 7 8\n' "$1" "$1" >> input.wake3d; }
+case $turb in
+  both) turbulence 1 5 exchange; turbulence 2 5 exchange; accept 1; accept 2 ;;
+  models) turbulence 1 4 prescribed; turbulence 2 5 own; accept 1 ;;
+  missing) accept 0 ;;
+esac
 "$mpiexec" -n 4 "$exe" input.wake3d

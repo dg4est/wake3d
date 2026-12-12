@@ -12,6 +12,7 @@
 #include "wake3d/mesh.hpp"
 #include "wake3d/mpi.hpp"
 #include "wake3d/p4est_search.hpp"
+#include "wake3d/turbulence.hpp"
 
 namespace wake3d {
 
@@ -30,6 +31,8 @@ struct OversetSettings {
   bool high_order_mode = false;   ///< some solver is high order
   bool face_exchange = false;     ///< high-order grids receive at their overset faces
   bool receptor_only = false;
+  bool accept_turbulence = false;        ///< this rank's receptors take turbulence variables
+  std::vector<double> turbulence_value;  ///< for receptors whose donor has none
   int group = -1;                            ///< this rank's group
   std::vector<SlidingInterfaceSpec> sliding;  ///< sliding interfaces of the run
 };
@@ -50,8 +53,9 @@ class OversetCoupler {
    *  \p user_resolution: the initialization pass of an atmospheric run, where
    *  every node and cell gets a huge resolution so that TIOGA connects. */
   void register_and_connect(bool user_resolution);
-  /** Exchanges the solution between the grids. */
-  void data_update() const;
+  /** Exchanges the solution, and the turbulence variables groups ask for,
+   *  between the grids. */
+  void data_update();
 
   const MeshView& mesh() const { return mesh_; }
   std::span<const double> coordinates() const { return xyz_; }
@@ -77,6 +81,7 @@ class OversetCoupler {
   std::vector<double> node_res_;
   std::vector<double> cell_res_;
   std::unique_ptr<P4estSearch> search_;
+  TurbulenceExchange turbulence_;
   bool atm_compressed_ = false;
   int atm_nhex_ = 0;
   bool sliding_checked_ = false;
