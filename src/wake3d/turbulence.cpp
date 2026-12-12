@@ -102,6 +102,11 @@ void TurbulenceExchange::update(const MeshView& mesh) {
   const std::size_t nnode = static_cast<std::size_t>(mesh.nnode);
   const std::size_t nvar = static_cast<std::size_t>(t.nvar), stride = static_cast<std::size_t>(t.stride);
 
+  // nodes that were holes and are field nodes now, if the flow variables' update
+  // has just filled them
+  std::vector<int> filled;
+  const bool fill = tioga_.last_fill(filled);
+
   std::int64_t served = 0, unserved = 0;
   for (const int family : families_) {
     std::fill(buffer_.begin(), buffer_.end(), 0.0);
@@ -112,11 +117,10 @@ void TurbulenceExchange::update(const MeshView& mesh) {
         buffer_[nf * i + nf - 1] = 1.0;
       }
     }
-    tioga_.data_update_no_faces(buffer_.data(), nfield_);
+    tioga_.data_update_no_faces(buffer_.data(), nfield_, fill);
     if (!has || !accept_) continue;
 
-    for (std::size_t i = 0; i < nnode; ++i) {
-      if (mesh.iblank[i] != -1) continue;
+    const auto accept = [&](std::size_t i) {
       const double* in = &buffer_[nf * i];
       const double weight = in[nf - 1];
       double* out = t.values + stride * i;
@@ -128,7 +132,11 @@ void TurbulenceExchange::update(const MeshView& mesh) {
         std::copy(prescribed_.begin(), prescribed_.end(), out);
         ++unserved;
       }
+    };
+    for (std::size_t i = 0; i < nnode; ++i) {
+      if (mesh.iblank[i] == -1) accept(i);
     }
+    for (const int i : filled) accept(static_cast<std::size_t>(i));
   }
   if (!reported_) {
     log::info(" [wake3d] turbulence exchange: %lld receptor nodes take a donor's values, %lld have a donor without "
