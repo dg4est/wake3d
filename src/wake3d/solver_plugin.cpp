@@ -38,6 +38,10 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
 
   set_restart_replicate_ = lib_.optional<SetFlagFn>("driver_interface_set_restart_replicate");
 
+  face_callbacks_ = lib_.optional<FaceCallbacksFn>("driver_interface_get_face_callbacks");
+  face_gradient_callbacks_ =
+      lib_.optional<FaceGradientCallbacksFn>("driver_interface_get_face_gradient_callbacks");
+
   // sliding boundaries: both functions or neither
   sliding_count_ = lib_.optional<SlidingCountFn>("driver_interface_get_sliding_count");
   sliding_nodes_ = lib_.optional<SlidingNodesFn>("driver_interface_get_sliding_nodes");
@@ -59,6 +63,22 @@ bool SolverPlugin::set_restart_replicate(bool on) const {
   int flag = on ? 1 : 0;
   set_restart_replicate_(&flag);
   return true;
+}
+
+bool SolverPlugin::face_callbacks(CountFacesFn*& count, GetFacesFn*& get, SetFaceValuesFn*& set,
+                                  CellsWithDataFn*& data) const {
+  count = nullptr;
+  get = nullptr;
+  set = nullptr;
+  data = nullptr;
+  if (face_callbacks_) face_callbacks_(&count, &get, &set, &data);
+  return count && get && set && data;
+}
+
+void SolverPlugin::face_gradient_callbacks(DonorGradientsFn*& donor, SetFaceValuesFn*& set) const {
+  donor = nullptr;
+  set = nullptr;
+  if (face_gradient_callbacks_) face_gradient_callbacks_(&donor, &set);
 }
 
 void SolverPlugin::update(bool time_accurate, int ncyc) const {

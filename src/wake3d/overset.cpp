@@ -220,6 +220,22 @@ void OversetCoupler::register_and_connect(bool user_resolution) {
     tioga_.set_high_order_callbacks(ho.count_receptor_nodes, ho.create_receptor_nodes,
                                     ho.donor_inclusion_test, reinterpret_cast<void*>(ho.create_donor_frac),
                                     ho.convert_to_receptor_coefficients);
+    if (s_.face_exchange) {
+      SolverPlugin::CountFacesFn* count = nullptr;
+      SolverPlugin::GetFacesFn* get = nullptr;
+      SolverPlugin::SetFaceValuesFn* set = nullptr;
+      SolverPlugin::CellsWithDataFn* data = nullptr;
+      if (!solver_.face_callbacks(count, get, set, data)) {
+        throw Error(log::format("overset_exchange: face: solver %s cannot receive at faces "
+                                "(driver_interface_get_face_callbacks; see its log for settings that rule it out)",
+                                solver_.name().c_str()),
+                    true);
+      }
+      tioga_.set_face_callbacks(count, get, set, data);
+      SolverPlugin::DonorGradientsFn* donor = nullptr;
+      solver_.face_gradient_callbacks(donor, set);
+      tioga_.set_face_gradient_callbacks(donor, set);
+    }
   }
 
   if (!user_resolution) {

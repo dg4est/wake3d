@@ -96,6 +96,10 @@ struct Config {
   bool regrid_surface = false;
   bool solver_shutdown = true;  ///< call driver_interface_shutdown at the end, if the solver has it
 
+  /** overset_exchange: face (high-order grids receive at the flux points of
+   *  their overset faces) or volume (at all solution points of their receptor cells). */
+  bool face_exchange = false;
+
   RuntimeOptions runtime;
   std::vector<SlidingInterfaceSpec> sliding;  ///< number_sliding_interfaces, sliding0, sliding1, ...
 

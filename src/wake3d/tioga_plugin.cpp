@@ -5,7 +5,7 @@
 namespace wake3d {
 namespace {
 char kRow[] = "row";
-}
+}  // namespace
 
 TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
   init_ = lib_.required<InitFn>("tioga_init_");
@@ -15,6 +15,8 @@ TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
   registergrid_ = lib_.required<RegisterGridFn>("tioga_registergrid_data_");
   setcelliblank_ = lib_.required<IntPtrFn>("tioga_setcelliblank_");
   set_highorder_ = lib_.required<HighOrderFn>("tioga_set_highorder_callback_");
+  set_faces_ = lib_.optional<SetFacesFn>("tioga_set_face_callbacks_");
+  set_face_gradients_ = lib_.optional<SetFaceGradientsFn>("tioga_set_face_gradient_callbacks_");
   set_p4est_ = lib_.required<VoidFn>("tioga_set_p4est_");
   set_search_cb_ = lib_.required<SearchCbFn>("tioga_set_p4est_search_callback_");
   setresolutions_ = lib_.required<ResolutionsFn>("tioga_setresolutions_");
@@ -89,6 +91,17 @@ void TiogaPlugin::register_grid(int body_tag, int nnode, double* xyz, int* iblan
 
 void TiogaPlugin::set_high_order_callbacks(void* corn, void* crrn, void* dit, void* cdf, void* crc) const {
   set_highorder_(corn, crrn, dit, cdf, crc);
+}
+
+void TiogaPlugin::set_face_callbacks(CountFacesFn* count, GetFacesFn* get, SetFaceValuesFn* set,
+                                     CellsWithDataFn* data) const {
+  if (!set_faces_) throw Error("overset_exchange: face needs a TIOGA with tioga_set_face_callbacks_", true);
+  set_faces_(count, get, set, data);
+}
+
+void TiogaPlugin::set_face_gradient_callbacks(DonorGradientsFn* donor, SetFaceValuesFn* set) const {
+  if (!set_face_gradients_) return;
+  set_face_gradients_(donor, set);
 }
 
 void TiogaPlugin::set_p4est_search_callback(SearchFn* search, IntersectFn* intersect) const {

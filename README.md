@@ -242,6 +242,47 @@ band nodes that find no donor are reported. The driver tests in
 a pitching blade half and a hub half in a background grid) through the driver;
 configure with `-DWAKE3D_TEST_TIOGA_LIB=<libtioga.so>` to build them.
 
+## Exchange at faces
+
+A high-order grid receives the solution at all solution points of its receptor
+cells. It can receive at the flux points of its overset faces (between a field
+cell and a receptor cell) instead, which takes fewer points and leaves the
+receptor cells unused:
+
+```
+overset_exchange: face           # default: volume
+```
+
+This applies to every high-order grid; other grids keep their receptor nodes. The
+solver's numerical flux then takes the received state as the state outside of the
+face. The run stops if TIOGA or a high-order solver cannot do it. The solver needs
+one optional call, made at every registration, which returns the callbacks of
+TIOGA's `tioga_set_face_callbacks_` (NULL if its settings do not allow it):
+
+```c
+void driver_interface_get_face_callbacks(void (**count_faces)(int *, int *),
+                                         void (**get_faces)(int *, int *, double *),
+                                         void (**set_face_values)(int *, int *, int *, int *, double *),
+                                         void (**cells_with_data)(int *));
+```
+
+Receptor cells have no current solution in this mode. When the connectivity is
+repeated (motion, regridding), a receptor cell can become a field cell:
+`cells_with_data` tells TIOGA which cells have one, and the next data update fills
+the others once at their solution points. TIOGA warns if such a cell has no donor.
+
+A solver with viscous terms can also take the donors' solution gradients at these
+points, through a second optional call that returns the callbacks of TIOGA's
+`tioga_set_face_gradient_callbacks_`: the derivatives of its donor weights, which it
+gives to others, and the function that takes the gradients (NULL: not wanted).
+Without them a solver has only its own gradients at the face.
+
+```c
+void driver_interface_get_face_gradient_callbacks(
+    void (**donor_gradients)(int *cell, double *xyz, double *rst, int *nweights, double *gradients),
+    void (**set_face_gradients)(int *, int *, int *, int *, double *));
+```
+
 ## Off-body refinement around the near-body surfaces
 
 By default the off-body solver refines its grid around the inter-grid boundary

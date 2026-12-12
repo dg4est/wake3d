@@ -28,6 +28,7 @@ struct OversetSettings {
   bool atm_mode = false;          ///< some group is atmospheric
   bool high_order_group = false;  ///< this rank's solver is high order
   bool high_order_mode = false;   ///< some solver is high order
+  bool face_exchange = false;     ///< high-order grids receive at their overset faces
   bool receptor_only = false;
   int group = -1;                            ///< this rank's group
   std::vector<SlidingInterfaceSpec> sliding;  ///< sliding interfaces of the run

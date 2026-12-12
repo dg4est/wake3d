@@ -60,7 +60,7 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncompos
       "visit_so_file", "insitu_so_file", "insitu_input_file", "solver_shutdown", "overset_verbose_flag",
       "overset_stat_output", "overset_stat_holemap", "overset_time_register",
       "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update",
-      "number_composite_bodies"};
+      "number_composite_bodies", "overset_exchange"};
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
   for (int g = 0; g < ngroups; ++g) {
     for (const char* stem : {"group", "translation", "receptor_only", "tacc", "restart_replicate_transform"}) {
@@ -184,6 +184,12 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   c.mesh_motion = in.get_int_or("mesh_motion", 0) != 0 || c.spin_test;  // spin test rotates the near-body
   c.regrid_surface = in.get_int_or("regrid_surface", 0) != 0;
   c.solver_shutdown = in.get_int_or("solver_shutdown", 1) != 0;
+
+  const std::string exchange = in.get_string("overset_exchange").value_or("volume");
+  if (exchange != "volume" && exchange != "face") {
+    throw Error(log::format("overset_exchange must be volume or face: '%s'", exchange.c_str()), true);
+  }
+  c.face_exchange = (exchange == "face");
 
   read_runtime(in, c.runtime);
   sanitize_initial(c.runtime);
