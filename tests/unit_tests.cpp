@@ -156,6 +156,24 @@ void test_config() {
   CHECK(bad("number_composite_bodies: 1\ncomposite0: 2 1 1\n"));                  // listed twice
   CHECK(bad("number_composite_bodies: 1\ncomposite0: 0\n"));                      // empty
   CHECK(bad("number_composite_bodies: 1\ncomposite0: 1 0\ncomposite_search_tol0: -1\n"));
+
+  // bodies that go into the ground
+  CHECK(c.buried_bases.empty());
+  const Config cb = Config::load(
+      InputFile::parse(text + "number_buried_bases: 1\nburied_base0: 1 -2 0.5   # tower\n", "cfg"), "input.wake3d", 0, 5);
+  CHECK(cb.buried_bases.size() == 1 && cb.buried_bases[0].group == 1);
+  CHECK(cb.buried_bases[0].direction == -2 && cb.buried_bases[0].depth == 0.5);
+  CHECK(bad("number_buried_bases: 1\n"));                                          // buried_base0 missing
+  const Config cm = Config::load(
+      InputFile::parse(text + "number_buried_bases: 1\nburied_base0: 1 -2\n", "cfg"), "input.wake3d", 0, 5);
+  CHECK(cm.buried_bases.size() == 1 && cm.buried_bases[0].depth == 0.0);            // (TIOGA finds the depth)
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1\n"));                         // no direction
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 -2 deep\n"));                 // not a number
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 -2 0.5 2\n"));                // too many values
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 2 -2 0.5\n"));                  // no group 2
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 3 0.5\n"));                   // no such axis
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 -2 0\n"));                    // not buried
+  CHECK(bad("number_buried_bases: 2\nburied_base0: 1 -2 1\nburied_base1: 1 -2 1\n"));  // listed twice
 }
 
 void test_sliding_config() {
