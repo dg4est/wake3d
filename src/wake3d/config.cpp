@@ -63,7 +63,8 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncompos
       "number_composite_bodies", "overset_exchange"};
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
   for (int g = 0; g < ngroups; ++g) {
-    for (const char* stem : {"group", "translation", "receptor_only", "tacc", "restart_replicate_transform"}) {
+    for (const char* stem : {"group", "translation", "receptor_only", "tacc", "restart_replicate_transform",
+                             "accept_turbulence", "turbulence_value"}) {
       (void)in.get_string(key(stem, g));
     }
   }
@@ -106,6 +107,15 @@ std::vector<CompositeSpec> read_composites(const InputFile& in, int ngroups) {
     }
     out.push_back(std::move(spec));
   }
+  return out;
+}
+
+/** One or more numbers. */
+std::vector<double> parse_values(const std::string& text, const std::string& name) {
+  std::istringstream is(text);
+  std::vector<double> out;
+  for (double v = 0.0; is >> v;) out.push_back(v);
+  if (out.empty() || !is.eof()) throw Error(log::format("%s: expected numbers: '%s'", name.c_str(), text.c_str()));
   return out;
 }
 
@@ -235,6 +245,10 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   }
   c.receptor_only = in.get_int_or(key("receptor_only", c.group), 0) != 0;
   c.time_accurate = in.get_int_or(key("tacc", c.group), 1) != 0;
+  c.accept_turbulence = in.get_int_or(key("accept_turbulence", c.group), 0) != 0;
+  if (const auto text = in.get_string(key("turbulence_value", c.group))) {
+    c.turbulence_value = parse_values(*text, key("turbulence_value", c.group));
+  }
   c.restart_replicate = in.get_int_or(key("restart_replicate_transform", c.group), 0) != 0;
 
   c.insitu_lib = in.get_string("insitu_so_file").value_or("");

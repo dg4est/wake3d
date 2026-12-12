@@ -10,6 +10,7 @@
 #include "wake3d/log.hpp"
 #include "wake3d/mesh.hpp"
 #include "wake3d/surface_regrid.hpp"
+#include "wake3d/turbulence.hpp"
 
 namespace {
 
@@ -117,6 +118,18 @@ void test_config() {
   CHECK(throws([&] {
     (void)Config::load(InputFile::parse(text + "overset_exchange: faces\n", "cfg"), "input.wake3d", 0, 5);
   }));
+
+  // turbulence exchange: options of this rank's group (rank 4 is in the last group)
+  CHECK(!c.accept_turbulence && c.turbulence_value.empty());
+  const auto int2 = InputFile::parse(text + "accept_turbulence0: 1\nturbulence_value0: 1e-3 2.5\n", "cfg");
+  const Config t0 = Config::load(int2, "input.wake3d", 0, 5), t1 = Config::load(int2, "input.wake3d", 4, 5);
+  CHECK(t0.accept_turbulence && t0.turbulence_value == std::vector<double>({1e-3, 2.5}));
+  CHECK(!t1.accept_turbulence && t1.turbulence_value.empty());
+  CHECK(throws([&] {
+    (void)Config::load(InputFile::parse(text + "turbulence_value0: 1 x\n", "cfg"), "input.wake3d", 0, 5);
+  }));
+  CHECK(wake3d::turbulence_family(7) == wake3d::turbulence_family(4));
+  CHECK(wake3d::turbulence_family(5) != wake3d::turbulence_family(6));
 
   // composite bodies (abutting meshes)
   CHECK(c.composites.empty());

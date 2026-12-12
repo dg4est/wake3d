@@ -182,6 +182,8 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.high_order_mode = comm_.any(s.high_order_group);
   s.face_exchange = cfg_.face_exchange;
   s.receptor_only = cfg_.receptor_only;
+  s.accept_turbulence = cfg_.accept_turbulence;
+  s.turbulence_value = cfg_.turbulence_value;
   s.group = cfg_.group;
   s.sliding = cfg_.sliding;
   overset_ = std::make_unique<OversetCoupler>(comm_, *tioga_, *solver_, s);

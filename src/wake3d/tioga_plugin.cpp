@@ -5,6 +5,17 @@
 namespace wake3d {
 namespace {
 char kRow[] = "row";
+
+// TIOGA's callbacks carry no context: the solver's, and whether it wants values
+TiogaPlugin::SetFaceValuesFn* solver_set_faces = nullptr;
+TiogaPlugin::SetFaceValuesFn* solver_set_gradients = nullptr;
+bool deliver_faces = true;
+void set_face_values(int* nfaces, int* served, int* npoints, int* nvar, double* values) {
+  if (deliver_faces) solver_set_faces(nfaces, served, npoints, nvar, values);
+}
+void set_face_gradients(int* nfaces, int* served, int* npoints, int* nvar, double* gradients) {
+  if (deliver_faces) solver_set_gradients(nfaces, served, npoints, nvar, gradients);
+}
 }  // namespace
 
 TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
@@ -96,12 +107,14 @@ void TiogaPlugin::set_high_order_callbacks(void* corn, void* crrn, void* dit, vo
 void TiogaPlugin::set_face_callbacks(CountFacesFn* count, GetFacesFn* get, SetFaceValuesFn* set,
                                      CellsWithDataFn* data) const {
   if (!set_faces_) throw Error("overset_exchange: face needs a TIOGA with tioga_set_face_callbacks_", true);
-  set_faces_(count, get, set, data);
+  solver_set_faces = set;
+  set_faces_(count, get, &set_face_values, data);
 }
 
 void TiogaPlugin::set_face_gradient_callbacks(DonorGradientsFn* donor, SetFaceValuesFn* set) const {
   if (!set_face_gradients_) return;
-  set_face_gradients_(donor, set);
+  solver_set_gradients = set;
+  set_face_gradients_(donor, set ? &set_face_gradients : nullptr);
 }
 
 void TiogaPlugin::set_p4est_search_callback(SearchFn* search, IntersectFn* intersect) const {
@@ -124,6 +137,12 @@ void TiogaPlugin::register_composite_body(int index, const std::vector<int>& bod
 }
 
 void TiogaPlugin::data_update(double* q, int nvar) const { dataupdate_(q, &nvar, kRow); }
+
+void TiogaPlugin::data_update_no_faces(double* q, int nvar) const {
+  deliver_faces = false;
+  dataupdate_(q, &nvar, kRow);
+  deliver_faces = true;
+}
 
 bool TiogaPlugin::has_coupling_meshes() const {
   return coupling_mesh_ && define_mapping_ && compute_mappings_ && map_data_;

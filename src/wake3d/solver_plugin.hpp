@@ -12,6 +12,7 @@
 
 #include "wake3d/mesh.hpp"
 #include "wake3d/shared_library.hpp"
+#include "wake3d/turbulence.hpp"
 
 namespace wake3d {
 
@@ -46,6 +47,7 @@ class SolverPlugin {
   using FaceCallbacksFn = void(CountFacesFn**, GetFacesFn**, SetFaceValuesFn**, CellsWithDataFn**);
   using DonorGradientsFn = void(int*, double*, double*, int*, double*);
   using FaceGradientCallbacksFn = void(DonorGradientsFn**, SetFaceValuesFn**);
+  using TurbDataFn = void(int*, int*, int*, double**);
 
   SolverPlugin() = default;
   /** Loads the library and its functions; throws if a required one is missing. */
@@ -92,6 +94,8 @@ class SolverPlugin {
   /** driver_interface_get_face_gradient_callbacks: the solver's donor gradients
    *  and where it takes those at its overset faces; null if it lacks either. */
   void face_gradient_callbacks(DonorGradientsFn*& donor, SetFaceValuesFn*& set) const;
+  /** driver_interface_get_turb_data: no variables if the solver lacks it. */
+  TurbulenceView turbulence() const;
   BasisFn* basis_and_derivative() const { return basis_; }
   /** driver_interface_shutdown, if the solver has it. */
   void shutdown() const { if (shutdown_) shutdown_(); }
@@ -125,6 +129,7 @@ class SolverPlugin {
   SetFlagFn* set_restart_replicate_ = nullptr;
   FaceCallbacksFn* face_callbacks_ = nullptr;
   FaceGradientCallbacksFn* face_gradient_callbacks_ = nullptr;
+  TurbDataFn* turb_data_ = nullptr;
   BasisFn* basis_ = nullptr;
   VoidFn* shutdown_ = nullptr;
 };
