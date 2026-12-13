@@ -48,7 +48,7 @@ class SolverPlugin {
   using DonorGradientsFn = void(int*, double*, double*, int*, double*);
   using FaceGradientCallbacksFn = void(DonorGradientsFn**, SetFaceValuesFn**);
   using CellsWithDataCallbackFn = void(CellsWithDataFn**);
-  using SetSamplesFn = void(int*, int*);
+  using SetSamplesFn = void(int*, int*, int*);
   using SendSamplesFn = void(int*, int*, int*, double**);
   using ReceiveSamplesFn = void(int*, int*, int*, int*);
   using TurbDataFn = void(int*, int*, int*, double**);
@@ -104,9 +104,10 @@ class SolverPlugin {
   /** Coupling in time (README, "Coupling in time"): whether the solver has all of
    *  driver_interface_set_time_samples, _send_samples, _receive_samples and _repeat_window. */
   bool has_time_samples() const { return set_samples_ && send_samples_ && receive_samples_ && repeat_window_; }
-  void set_time_samples(int nsamples, bool repeat) const;
+  void set_time_samples(int nsamples, bool repeat, bool moving) const;
   /** The data to exchange: the solution at the last window starts, or (\p end) that at the
-   *  end of this window, one sample. */
+   *  end of this window, one sample; with a moving mesh (set_time_samples) three rows
+   *  of \p nvar values for each sample (README). */
   double* send_samples(bool end, int nvar, int nsamples) const;
   /** They were exchanged; \p nvalid samples are solutions of different times. */
   void receive_samples(bool end, int nvar, int nsamples, int nvalid) const;

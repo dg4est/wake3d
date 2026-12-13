@@ -93,9 +93,9 @@ SolverPlugin::CellsWithDataFn* SolverPlugin::cells_with_data() const {
   return data;
 }
 
-void SolverPlugin::set_time_samples(int nsamples, bool repeat) const {
-  int flag = repeat ? 1 : 0;
-  set_samples_(&nsamples, &flag);
+void SolverPlugin::set_time_samples(int nsamples, bool repeat, bool moving) const {
+  int flag = repeat ? 1 : 0, motion = moving ? 1 : 0;
+  set_samples_(&nsamples, &flag, &motion);
 }
 
 double* SolverPlugin::send_samples(bool end, int nvar, int nsamples) const {

@@ -351,15 +351,14 @@ window_repeat0: 0                # iterate: group 0 keeps its first result (defa
 
 The donors keep the samples, so the receivers can change with motion and regridding.
 The first steps of a run (and of a restart) use the solutions there are: the first
-one is as `lagged`. A donor on a moving mesh has to give all its samples at the
-points where its nodes are now, and a receiver on one to follow its own path from
-there. The turbulence variables are exchanged once per step in all modes. Every
+one is as `lagged`, which leaves an error of second order with more than 2 samples as
+well. The turbulence variables are exchanged once per step in all modes. Every
 solver must be unsteady (`tacc<g>: 1`) and have four calls:
 
 ```c
 /* before driver_interface_initialize: samples in time (with the one at the end of the
- * step), and whether steps will be repeated */
-void driver_interface_set_time_samples(int *nsamples, int *repeat);
+ * step), whether steps will be repeated, whether meshes move (mesh_motion: 1) */
+void driver_interface_set_time_samples(int *nsamples, int *repeat, int *moving);
 /* q(nvar, nsamples, node): the solution at the start of this step, of the one before, ...;
  * end: that at the end of this step alone (nsamples is 1) */
 void driver_interface_send_samples(int *end, int *nvar, int *nsamples, double **q);
@@ -368,6 +367,17 @@ void driver_interface_receive_samples(int *end, int *nvar, int *nsamples, int *n
 /* the next driver_interface_unsteady_update repeats the last one */
 void driver_interface_repeat_window();
 ```
+
+With moving meshes a sample follows its node, and `q(nvar, 3*nsamples, node)` has after
+the rows `q` of all samples two more sets of rows, which are interpolated with them:
+
+* `d`: where the node was at the sample's time, from where it is now (3 values);
+* `c`: what a receiver at rest adds to the sample: `-d . grad(q)`, the donor's gradient.
+
+A solver at rest sends zeros and uses `q + c`. A receiver that moves uses
+`q + (d_own - d) . grad(q)` with its own gradient. For meshes that move together, such as
+a blade and its hub, the difference is zero, and gradients across boundary layers do
+not matter.
 
 ## Turbulence variables
 

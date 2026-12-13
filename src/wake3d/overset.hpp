@@ -35,6 +35,7 @@ struct OversetSettings {
   std::vector<double> turbulence_value;  ///< for receptors whose donor has none
   int group = -1;                            ///< this rank's group
   int time_samples = 1;                       ///< coupling in time: solutions exchanged at a window's start
+  int sample_rows = 1;                        ///< rows of nfield values per sample (3 with moving meshes)
   std::vector<SlidingInterfaceSpec> sliding;  ///< sliding interfaces of the run
 };
 
