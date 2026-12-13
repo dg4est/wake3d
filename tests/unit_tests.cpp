@@ -119,6 +119,20 @@ void test_config() {
     (void)Config::load(InputFile::parse(text + "overset_exchange: faces\n", "cfg"), "input.wake3d", 0, 5);
   }));
 
+  // coupling in time
+  CHECK(c.coupling == Config::Coupling::Lagged && c.window_iterations == 0 && c.window_repeat);
+  const Config ex = Config::load(InputFile::parse(text + "overset_coupling: extrapolate\noverset_time_samples: 3\n", "cfg"),
+                                 "input.wake3d", 0, 5);
+  CHECK(ex.coupling == Config::Coupling::Extrapolate && ex.time_samples == 3 && ex.window_iterations == 0);
+  const Config it = Config::load(InputFile::parse(text + "overset_coupling: iterate\nwindow_repeat0: 0\n", "cfg"),
+                                 "input.wake3d", 0, 5);
+  CHECK(it.coupling == Config::Coupling::Iterate && it.time_samples == 2 && it.window_iterations == 1 && !it.window_repeat);
+  for (const char* bad : {"overset_coupling: tight\n", "overset_coupling: extrapolate\noverset_time_samples: 1\n",
+                          "overset_coupling: iterate\noverset_window_iterations: 0\n",
+                          "overset_coupling: extrapolate\ntacc0: 0\n"}) {
+    CHECK(throws([&] { (void)Config::load(InputFile::parse(text + bad, "cfg"), "input.wake3d", 0, 5); }));
+  }
+
   // turbulence exchange: options of this rank's group (rank 4 is in the last group)
   CHECK(!c.accept_turbulence && c.turbulence_value.empty());
   const auto int2 = InputFile::parse(text + "accept_turbulence0: 1\nturbulence_value0: 1e-3 2.5\n", "cfg");

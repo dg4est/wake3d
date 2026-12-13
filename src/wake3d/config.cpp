@@ -62,11 +62,12 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncompos
       "visit_so_file", "insitu_so_file", "insitu_input_file", "solver_shutdown", "overset_verbose_flag",
       "overset_stat_output", "overset_stat_holemap", "overset_time_register",
       "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update",
-      "number_composite_bodies", "number_buried_bases", "overset_exchange"};
+      "number_composite_bodies", "number_buried_bases", "overset_exchange",
+      "overset_coupling", "overset_time_samples", "overset_window_iterations"};
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
   for (int g = 0; g < ngroups; ++g) {
     for (const char* stem : {"group", "translation", "receptor_only", "tacc", "restart_replicate_transform",
-                             "accept_turbulence", "turbulence_value"}) {
+                             "accept_turbulence", "turbulence_value", "window_repeat"}) {
       (void)in.get_string(key(stem, g));
     }
   }
@@ -242,6 +243,28 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   }
   c.face_exchange = (exchange == "face");
 
+  const std::string coupling = in.get_string("overset_coupling").value_or("lagged");
+  if (coupling == "extrapolate") {
+    c.coupling = Coupling::Extrapolate;
+  } else if (coupling == "iterate") {
+    c.coupling = Coupling::Iterate;
+  } else if (coupling != "lagged") {
+    throw Error(log::format("overset_coupling must be lagged, extrapolate or iterate: '%s'", coupling.c_str()), true);
+  }
+  c.time_samples = in.get_int_or("overset_time_samples", 2);
+  if (c.time_samples < 2 || c.time_samples > 4) {
+    throw Error(log::format("overset_time_samples must be 2, 3 or 4: %d", c.time_samples), true);
+  }
+  if (c.coupling == Coupling::Iterate) {
+    c.window_iterations = in.get_int_or("overset_window_iterations", 1);
+    if (c.window_iterations < 1) {
+      throw Error(log::format("overset_window_iterations must be positive: %d", c.window_iterations), true);
+    }
+  }
+  if (c.coupling != Coupling::Lagged && c.spin_test) {
+    throw Error("spin_test moves the meshes without a solve: overset_coupling must be lagged", true);
+  }
+
   read_runtime(in, c.runtime);
   sanitize_initial(c.runtime);
 
@@ -287,6 +310,10 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   }
   c.receptor_only = in.get_int_or(key("receptor_only", c.group), 0) != 0;
   c.time_accurate = in.get_int_or(key("tacc", c.group), 1) != 0;
+  c.window_repeat = in.get_int_or(key("window_repeat", c.group), 1) != 0;
+  if (c.coupling != Coupling::Lagged && !c.time_accurate) {
+    throw Error(log::format("group %d is steady (tacc%d: 0): overset_coupling must be lagged", c.group, c.group));
+  }
   c.accept_turbulence = in.get_int_or(key("accept_turbulence", c.group), 0) != 0;
   if (const auto text = in.get_string(key("turbulence_value", c.group))) {
     c.turbulence_value = parse_values(*text, key("turbulence_value", c.group));
@@ -341,6 +368,12 @@ void Config::print_options() const {
   log::info(" number_time_steps: %s", show(runtime.number_time_steps).c_str());
   log::info(" ncyc: %d", runtime.ncyc);
   log::info(" mesh_motion: %d", mesh_motion ? 1 : 0);
+  if (coupling == Coupling::Lagged) {
+    log::info(" overset_coupling: lagged");
+  } else {
+    log::info(" overset_coupling: %s, %d samples in time, %d repetition(s) of a step",
+              coupling == Coupling::Iterate ? "iterate" : "extrapolate", time_samples, window_iterations);
+  }
   log::info(" regrid_surface: %d", regrid_surface ? 1 : 0);
   log::info(" variable_ncyc_flag: %d", runtime.variable_ncyc ? 1 : 0);
   log::info(" overset_verbose_flag: %d", runtime.overset_verbose);

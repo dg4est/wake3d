@@ -326,6 +326,49 @@ of their nodes were holes and fills those that become field nodes, as long as th
 mesh keeps its connectivity. The turbulence exchange below fills the same nodes. A
 solver that stores older time levels should reset them at such a node.
 
+## Coupling in time
+
+By default the grids exchange once, at the start of a step, and every solver keeps
+the received values constant until the next one. The coupling is then first order in
+time, whatever the order of the solvers. Two other modes let each solver, with its
+own time scheme and its own smaller steps, take received values at the times of its
+stages:
+
+```
+overset_coupling: extrapolate    # lagged (default) | extrapolate | iterate
+overset_time_samples: 2          # solutions in time each value is made from: 2 (second order), 3 or 4
+overset_window_iterations: 1     # iterate: repetitions of every step
+window_repeat0: 0                # iterate: group 0 keeps its first result (default 1: repeat)
+```
+
+* `extrapolate`: the donors keep their solutions at the starts of the last steps and
+  send them all in one exchange, which needs no more messages than `lagged`.
+* `iterate`: after the step, the solutions at its end are exchanged as well and the
+  step is repeated, interpolating in time. It costs one more solve per repetition.
+  One repetition is normally enough. With `window_repeat<g>: 0` a group with an
+  explicit solver keeps its first result and only the implicit ones repeat; these
+  continue their iterations from where they were.
+
+The donors keep the samples, so the receivers can change with motion and regridding.
+The first steps of a run (and of a restart) use the solutions there are: the first
+one is as `lagged`. A donor on a moving mesh has to give all its samples at the
+points where its nodes are now, and a receiver on one to follow its own path from
+there. The turbulence variables are exchanged once per step in all modes. Every
+solver must be unsteady (`tacc<g>: 1`) and have four calls:
+
+```c
+/* before driver_interface_initialize: samples in time (with the one at the end of the
+ * step), and whether steps will be repeated */
+void driver_interface_set_time_samples(int *nsamples, int *repeat);
+/* q(nvar, nsamples, node): the solution at the start of this step, of the one before, ...;
+ * end: that at the end of this step alone (nsamples is 1) */
+void driver_interface_send_samples(int *end, int *nvar, int *nsamples, double **q);
+/* q now holds the received values; the first nvalid samples are of different times */
+void driver_interface_receive_samples(int *end, int *nvar, int *nsamples, int *nvalid);
+/* the next driver_interface_unsteady_update repeats the last one */
+void driver_interface_repeat_window();
+```
+
 ## Turbulence variables
 
 The data update exchanges the flow variables (`number_fields:`). A solver keeps

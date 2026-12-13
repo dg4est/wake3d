@@ -34,6 +34,7 @@ struct OversetSettings {
   bool accept_turbulence = false;        ///< this rank's receptors take turbulence variables
   std::vector<double> turbulence_value;  ///< for receptors whose donor has none
   int group = -1;                            ///< this rank's group
+  int time_samples = 1;                       ///< coupling in time: solutions exchanged at a window's start
   std::vector<SlidingInterfaceSpec> sliding;  ///< sliding interfaces of the run
 };
 
@@ -56,6 +57,12 @@ class OversetCoupler {
   /** Exchanges the solution, and the turbulence variables groups ask for,
    *  between the grids. */
   void data_update();
+  /** Coupling in time: exchanges the solutions at the starts of this window and of those
+   *  before (the donors keep them), as many as OversetSettings::time_samples, and the
+   *  turbulence variables of now. */
+  void data_update_window_start();
+  /** Coupling in time: exchanges the solution that every grid reached at the window's end. */
+  void data_update_window_end();
 
   const MeshView& mesh() const { return mesh_; }
   std::span<const double> coordinates() const { return xyz_; }
@@ -85,6 +92,7 @@ class OversetCoupler {
   bool atm_compressed_ = false;
   int atm_nhex_ = 0;
   bool sliding_checked_ = false;
+  int window_starts_ = 0;  ///< data_update_window_start calls: the solvers have that many samples
 };
 
 }  // namespace wake3d

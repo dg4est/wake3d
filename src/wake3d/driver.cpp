@@ -144,6 +144,18 @@ void Driver::initialize(const std::filesystem::path& input) {
     throw Error("solver dimension mismatch", true);
   }
 
+  if (cfg_.coupling != Config::Coupling::Lagged) {
+    if (!comm_.all(solver_->has_time_samples())) {
+      if (!solver_->has_time_samples() && group_comm_.is_root()) {
+        log::rank_error("overset_coupling: solver %s has no driver_interface_set_time_samples/_send_samples/"
+                        "_receive_samples/_repeat_window", solver_->name().c_str());
+      }
+      throw Error("a solver cannot couple in time", true);
+    }
+    if (!tioga_->has_samples()) throw Error("overset_coupling needs a TIOGA with tioga_dataupdate_samples_", true);
+    solver_->set_time_samples(cfg_.time_samples, cfg_.window_iterations > 0);
+  }
+
   const MeshView mesh = solver_->mesh(cfg_.dim);
 
   // a body tag unique over all groups
@@ -189,6 +201,7 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.receptor_only = cfg_.receptor_only;
   s.accept_turbulence = cfg_.accept_turbulence;
   s.turbulence_value = cfg_.turbulence_value;
+  s.time_samples = cfg_.coupling == Config::Coupling::Lagged ? 1 : cfg_.time_samples;
   s.group = cfg_.group;
   s.sliding = cfg_.sliding;
   overset_ = std::make_unique<OversetCoupler>(comm_, *tioga_, *solver_, s);
@@ -310,11 +323,27 @@ void Driver::reconnect_moving_mesh() {
 
 void Driver::time_step() {
   solver_->real2ghost();
-  overset_->data_update();
+  if (cfg_.coupling == Config::Coupling::Lagged) {
+    overset_->data_update();
+  } else {
+    overset_->data_update_window_start();
+  }
+  solve();
+
+  // repeat the step with the solutions at its end
+  for (int k = 0; k < cfg_.window_iterations; ++k) {
+    solver_->real2ghost();
+    overset_->data_update_window_end();
+    if (cfg_.window_repeat) solver_->repeat_window();
+    solve(cfg_.window_repeat);
+  }
+}
+
+void Driver::solve(bool active) {
   comm_.barrier();  // as in the C driver: every group starts the solve together
 
   const double t1 = mpi::wtime();
-  solver_->update(cfg_.time_accurate, cfg_.runtime.ncyc + ncyc_increase_);
+  if (active) solver_->update(cfg_.time_accurate, cfg_.runtime.ncyc + ncyc_increase_);
   const double t_done = mpi::wtime();
   comm_.barrier();  // every group has finished
   const double wtime = t_done - t1;

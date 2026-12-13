@@ -38,6 +38,7 @@ TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
   connect_ = lib_.required<VoidFn>("tioga_performconnectivity_");
   connect_high_ = lib_.required<VoidFn>("tioga_performconnectivity_highorder_");
   dataupdate_ = lib_.required<DataUpdateFn>("tioga_dataupdate_");
+  dataupdate_samples_ = lib_.optional<SamplesUpdateFn>("tioga_dataupdate_samples_");
 
   coupling_mesh_ = lib_.optional<CouplingMeshFn>("tioga_register_coupling_mesh_");
   define_mapping_ = lib_.optional<DefineMappingFn>("tioga_define_mapping_");
@@ -150,6 +151,11 @@ void TiogaPlugin::set_buried_base(int body_tag, int direction, double depth) con
 }
 
 void TiogaPlugin::data_update(double* q, int nvar) const { dataupdate_(q, &nvar, kRow); }
+
+void TiogaPlugin::data_update_samples(double* q, int nvar, int nsamples) const {
+  if (!dataupdate_samples_) throw Error("overset_coupling needs a TIOGA with tioga_dataupdate_samples_", true);
+  dataupdate_samples_(q, &nvar, &nsamples, kRow);
+}
 
 bool TiogaPlugin::last_fill(std::vector<int>& nodes) const {
   nodes.clear();

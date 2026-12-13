@@ -109,6 +109,17 @@ struct Config {
    *  their overset faces) or volume (at all solution points of their receptor cells). */
   bool face_exchange = false;
 
+  /** overset_coupling: how the grids are coupled in time over a step (a window).
+   *    lagged       one exchange at its start; the received data stay constant (first order)
+   *    extrapolate  the solutions at the last window starts are exchanged, and every
+   *                 solver extrapolates them to the times of its own stages
+   *    iterate      as extrapolate, and then the window is repeated with the solution at
+   *                 its end as well: interpolation */
+  enum class Coupling { Lagged, Extrapolate, Iterate };
+  Coupling coupling = Coupling::Lagged;
+  int time_samples = 2;       ///< overset_time_samples: solutions in time each received value is made from
+  int window_iterations = 0;  ///< overset_window_iterations: repetitions of every window (iterate: 1 or more)
+
   RuntimeOptions runtime;
   std::vector<SlidingInterfaceSpec> sliding;  ///< number_sliding_interfaces, sliding0, sliding1, ...
 
@@ -117,6 +128,9 @@ struct Config {
   std::array<double, 3> translation{0.0, 0.0, 0.0};
   bool receptor_only = false;
   bool time_accurate = true;
+  /** window_repeat<g>: 0 keeps the group's first result when windows are repeated; only
+   *  the other groups (implicit ones, that continue their iterations) repeat them. */
+  bool window_repeat = true;
   /** accept_turbulence<g>: 1 gives the group's receptors the turbulence
    *  variables of donors that run the same model. */
   bool accept_turbulence = false;

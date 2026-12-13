@@ -48,6 +48,9 @@ class SolverPlugin {
   using DonorGradientsFn = void(int*, double*, double*, int*, double*);
   using FaceGradientCallbacksFn = void(DonorGradientsFn**, SetFaceValuesFn**);
   using CellsWithDataCallbackFn = void(CellsWithDataFn**);
+  using SetSamplesFn = void(int*, int*);
+  using SendSamplesFn = void(int*, int*, int*, double**);
+  using ReceiveSamplesFn = void(int*, int*, int*, int*);
   using TurbDataFn = void(int*, int*, int*, double**);
 
   SolverPlugin() = default;
@@ -98,6 +101,17 @@ class SolverPlugin {
   /** driver_interface_get_cells_with_data_callback: which cells have a current
    *  solution, for the exchange at receptor cells; null if the solver lacks it. */
   CellsWithDataFn* cells_with_data() const;
+  /** Coupling in time (README, "Coupling in time"): whether the solver has all of
+   *  driver_interface_set_time_samples, _send_samples, _receive_samples and _repeat_window. */
+  bool has_time_samples() const { return set_samples_ && send_samples_ && receive_samples_ && repeat_window_; }
+  void set_time_samples(int nsamples, bool repeat) const;
+  /** The data to exchange: the solution at the last window starts, or (\p end) that at the
+   *  end of this window, one sample. */
+  double* send_samples(bool end, int nvar, int nsamples) const;
+  /** They were exchanged; \p nvalid samples are solutions of different times. */
+  void receive_samples(bool end, int nvar, int nsamples, int nvalid) const;
+  /** Back to the start of the window, which the next update repeats. */
+  void repeat_window() const { repeat_window_(); }
   /** driver_interface_get_turb_data: no variables if the solver lacks it. */
   TurbulenceView turbulence() const;
   BasisFn* basis_and_derivative() const { return basis_; }
@@ -135,6 +149,10 @@ class SolverPlugin {
   FaceGradientCallbacksFn* face_gradient_callbacks_ = nullptr;
   CellsWithDataCallbackFn* cells_with_data_ = nullptr;
   TurbDataFn* turb_data_ = nullptr;
+  SetSamplesFn* set_samples_ = nullptr;
+  SendSamplesFn* send_samples_ = nullptr;
+  ReceiveSamplesFn* receive_samples_ = nullptr;
+  VoidFn* repeat_window_ = nullptr;
   BasisFn* basis_ = nullptr;
   VoidFn* shutdown_ = nullptr;
 };
