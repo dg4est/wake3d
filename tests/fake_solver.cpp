@@ -66,7 +66,7 @@ struct State {
   std::vector<int> hex, iblank, wall, outer, sliding, layer, row;
   int failures = 0, checkedSteps = 0;
 
-  int nsamples = 0, rows_ = 1, expectRepeat = 1;  // coupling in time
+  int nsamples = 0, expectRepeat = 1;  // coupling in time
   bool repeat = false, repeating = false;
   int ends = 0, repeats = 0, samplesChecked = 0;
   std::vector<double> xStart, samples;
@@ -248,7 +248,7 @@ double sampleValue(const double* x, int end, int row, int k) {
 }
 
 void checkSamples(int end, int nvar, int ns) {
-  const int rows = ns * S.rows_;
+  const int rows = ns * 3;
   long long bad = 0;
   std::vector<long long> received(rows, 0);  // value 1 has the group's offset: another one's came
   for (size_t i = 0; i < S.iblank.size(); i++) {
@@ -367,15 +367,14 @@ void driver_interface_initialize() {
 
 void driver_interface_steady_update(int*) {}
 
-void driver_interface_set_time_samples(int* nsamples, int* repeat, int* moving) {
+void driver_interface_set_time_samples(int* nsamples, int* repeat) {
   S.nsamples = *nsamples;
   S.repeat = *repeat != 0;
-  S.rows_ = *moving ? 3 : 1;
 }
 
 void driver_interface_send_samples(int* end, int* nvar, int* nsamples, double** q) {
   if (!*end) S.xStart = S.xyz;
-  const int rows = *nsamples * S.rows_;
+  const int rows = *nsamples * 3;
   S.samples.resize(S.iblank.size() * rows * *nvar);
   for (size_t i = 0; i < S.iblank.size(); i++)
     for (int r = 0; r < rows; r++)
@@ -393,7 +392,7 @@ void driver_interface_receive_samples(int* end, int* nvar, int* nsamples, int* n
     S.ends++;
     return;
   }
-  const int rows = *nsamples * S.rows_;  // the newest is the solution
+  const int rows = *nsamples * 3;  // the newest is the solution
   for (size_t i = 0; i < S.iblank.size(); i++)
     if (S.iblank[i] == -1)
       for (int k = 0; k < 2; k++) S.soln[kNfield * i + k] = S.samples[i * rows * *nvar + k];

@@ -357,10 +357,10 @@ solver must be unsteady (`tacc<g>: 1`) and have four calls:
 
 ```c
 /* before driver_interface_initialize: samples in time (with the one at the end of the
- * step), whether steps will be repeated, whether meshes move (mesh_motion: 1) */
-void driver_interface_set_time_samples(int *nsamples, int *repeat, int *moving);
-/* q(nvar, nsamples, node): the solution at the start of this step, of the one before, ...;
- * end: that at the end of this step alone (nsamples is 1) */
+ * step), and whether steps will be repeated */
+void driver_interface_set_time_samples(int *nsamples, int *repeat);
+/* q(nvar, 3*nsamples, node): the solution at the start of this step, of the one before, ...,
+ * then rows c and d (below); end: that at the end of this step alone (nsamples is 1) */
 void driver_interface_send_samples(int *end, int *nvar, int *nsamples, double **q);
 /* q now holds the received values; the first nvalid samples are of different times */
 void driver_interface_receive_samples(int *end, int *nvar, int *nsamples, int *nvalid);
@@ -368,16 +368,23 @@ void driver_interface_receive_samples(int *end, int *nvar, int *nsamples, int *n
 void driver_interface_repeat_window();
 ```
 
-With moving meshes a sample follows its node, and `q(nvar, 3*nsamples, node)` has after
-the rows `q` of all samples two more sets of rows, which are interpolated with them:
+A sample follows its node. After the rows `q` of all samples come two more sets of
+rows, which are interpolated with them:
 
-* `d`: where the node was at the sample's time, from where it is now (3 values);
-* `c`: what a receiver at rest adds to the sample: `-d . grad(q)`, the donor's gradient.
+* `c`: what a receiver at rest adds to the sample: `-d . grad(q)`, the donor's gradient;
+* `d`: where the node was at the sample's time, from where it is now (3 values), and
+  as 4th value 1 from an implicit solver, 0 from an explicit one.
 
-A solver at rest sends zeros and uses `q + c`. A receiver that moves uses
+A solver at rest sends zeros for the motion and uses `q + c`. A receiver that moves uses
 `q + (d_own - d) . grad(q)` with its own gradient. For meshes that move together, such as
 a blade and its hub, the difference is zero, and gradients across boundary layers do
 not matter.
+
+Two NSU3D meshes stay lagged with each other in every mode: sound crosses their overlap
+many times in a step, and a blade and its hub diverged when they extrapolated each
+other's solution, or repeated the step with the one at its end (also with half of the
+change). NSU3D's receptors with an implicit donor keep the value at the start of the
+step, on the moving node. The coupling in time acts between NSU3D and an explicit dg4est.
 
 ## Turbulence variables
 

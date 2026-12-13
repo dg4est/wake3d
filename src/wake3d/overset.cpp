@@ -265,13 +265,13 @@ void OversetCoupler::data_update() {
 void OversetCoupler::data_update_window_start() {
   const int n = s_.time_samples;
   window_starts_ = std::min(window_starts_ + 1, n);
-  tioga_.data_update_samples(solver_.send_samples(false, s_.nfield, n), s_.nfield, n * s_.sample_rows);
+  tioga_.data_update_samples(solver_.send_samples(false, s_.nfield, n), s_.nfield, 3 * n);
   solver_.receive_samples(false, s_.nfield, n, window_starts_);
   turbulence_.update(mesh_);
 }
 
 void OversetCoupler::data_update_window_end() {
-  tioga_.data_update_samples(solver_.send_samples(true, s_.nfield, 1), s_.nfield, s_.sample_rows);
+  tioga_.data_update_samples(solver_.send_samples(true, s_.nfield, 1), s_.nfield, 3);
   solver_.receive_samples(true, s_.nfield, 1, 1);
 }
 

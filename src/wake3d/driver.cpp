@@ -153,7 +153,7 @@ void Driver::initialize(const std::filesystem::path& input) {
       throw Error("a solver cannot couple in time", true);
     }
     if (!tioga_->has_samples()) throw Error("overset_coupling needs a TIOGA with tioga_dataupdate_samples_", true);
-    solver_->set_time_samples(cfg_.time_samples, cfg_.window_iterations > 0, cfg_.mesh_motion);
+    solver_->set_time_samples(cfg_.time_samples, cfg_.window_iterations > 0);
   }
 
   const MeshView mesh = solver_->mesh(cfg_.dim);
@@ -201,7 +201,6 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.receptor_only = cfg_.receptor_only;
   s.accept_turbulence = cfg_.accept_turbulence;
   s.turbulence_value = cfg_.turbulence_value;
-  s.sample_rows = cfg_.mesh_motion ? 3 : 1;
   s.time_samples = cfg_.coupling == Config::Coupling::Lagged ? 1 : cfg_.time_samples;
   s.group = cfg_.group;
   s.sliding = cfg_.sliding;
