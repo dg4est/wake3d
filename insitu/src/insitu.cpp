@@ -85,7 +85,15 @@ class Library {
     }
     if (due.empty()) return;
 
-    const auto t0 = std::chrono::steady_clock::now();
+    using Clock = std::chrono::steady_clock;
+    const auto t0 = Clock::now();
+    auto mark = t0;
+    std::vector<double> seconds;  // of every part, then of the whole step
+    auto lap = [&] {
+      const auto now = Clock::now();
+      seconds.push_back(std::chrono::duration<double>(now - mark).count());
+      mark = now;
+    };
     const fs::path output = base_ / settings_->output_directory;
     if (rank_ == 0) {
       for (const Geometry* g : due) {
@@ -98,10 +106,12 @@ class Library {
     conduit::Node data;
     if (mesh_.build(data, *settings_, fields, step, rank_) == 0) data.reset();  // nothing to show here
     ascent_.publish(data);
+    lap();
+    std::vector<std::string> parts{"mesh data"};
 
     // one execute per geometry: a geometry that fails (or finds nothing, like
     // a contour value outside the field's range) does not stop the others
-    std::string names;
+    bool shown = false;
     for (const Geometry* g : due) {
       conduit::Node actions;
       build_actions(actions, {g}, output, mesh_.mesh().dim, user_actions_);
@@ -114,20 +124,35 @@ class Library {
       } catch (const std::exception& e) {
         failure = e.what();
       }
+      lap();
       if (failure.empty()) {
-        names += (names.empty() ? "" : ", ") + g->label;
+        parts.push_back(g->label);
+        shown = true;
       } else if (failure.find("resulted in no data") != std::string::npos) {
-        names += (names.empty() ? "" : ", ") + g->label + " (empty)";
+        parts.push_back(g->label + " (empty)");
+        shown = true;
       } else {
+        parts.push_back(g->label + " (failed)");
         const auto m = failure.find("message:");
         warn("[insitu] step %d: geometry %s failed: %s", step, g->label.c_str(),
              trim_message(m == std::string::npos ? failure : failure.substr(m + 8)).c_str());
       }
     }
 
-    double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    MPI_Allreduce(MPI_IN_PLACE, &dt, 1, MPI_DOUBLE, MPI_MAX, comm_);
-    if (!names.empty()) info("[insitu] step %d: %s (%.3f sec)", step, names.c_str(), dt);
+    // the slowest rank's times: of every part, of the step, and the mean step so far
+    seconds.push_back(std::chrono::duration<double>(Clock::now() - t0).count());
+    MPI_Allreduce(MPI_IN_PLACE, seconds.data(), static_cast<int>(seconds.size()), MPI_DOUBLE, MPI_MAX, comm_);
+    total_seconds_ += seconds.back();
+    ++executions_;
+    if (!shown) return;
+    std::string line;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      char t[32];
+      std::snprintf(t, sizeof(t), " %.3f", seconds[i]);
+      line += (i ? ", " : "") + parts[i] + t;
+    }
+    info("[insitu] step %d: %s; total %.3f sec (mean %.3f over %ld)", step, line.c_str(), seconds.back(),
+         total_seconds_ / static_cast<double>(executions_), executions_);
   }
 
   void info(const char* fmt, ...) const __attribute__((format(printf, 2, 3))) {
@@ -245,6 +270,8 @@ class Library {
   std::map<std::string, std::unique_ptr<FileWatch>> action_watch_;
   std::map<std::string, conduit::Node> user_actions_;
   BlueprintMesh mesh_;
+  double total_seconds_ = 0.0;  ///< of all executions (slowest rank of each)
+  long executions_ = 0;
   ascent::Ascent ascent_;
 };
 
