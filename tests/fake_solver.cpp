@@ -69,6 +69,7 @@ struct State {
   int nsamples = 0, expectRepeat = 1;  // coupling in time
   bool repeat = false, repeating = false;
   int ends = 0, repeats = 0, samplesChecked = 0;
+  long long blendedReceptors = 0;  ///< receptor checks with older rows blended (chained stencils)
   std::vector<double> xStart, samples;
   double worstError = 0;
   long long bandChecked = 0;
@@ -248,17 +249,42 @@ double sampleValue(const double* x, int end, int row, int k) {
 }
 
 void checkSamples(int end, int nvar, int ns) {
+  // Rows come in three sets (q, c, d) of ns time levels, the newest first. Every
+  // receptor gets the donors' rows exactly, except where a donor stencil holds receptor
+  // nodes that the receiving mesh filled itself (chained stencils): TIOGA gives those
+  // nodes' newest level in every level (tioga_dataupdate_levels_), so an older row is a
+  // blend of the exact row and the newest one, by the weight w of those nodes, which is
+  // the same for every older row and every value of the receptor.
   const int rows = ns * 3;
   long long bad = 0;
   std::vector<long long> received(rows, 0);  // value 1 has the group's offset: another one's came
   for (size_t i = 0; i < S.iblank.size(); i++) {
     if (S.iblank[i] != -1) continue;
+    const double* x = &S.xStart[3 * i];
+    double w = -1;  // the blend weight of this receptor (-1: none yet)
     for (int r = 0; r < rows; r++)
       for (int k = 0; k < nvar; k++) {
-        const bool own = std::fabs(S.samples[(i * rows + r) * nvar + k] - sampleValue(&S.xStart[3 * i], end, r, k)) < 1e-7;
-        if (k == 1) received[r] += !own;
-        else bad += !own;
+        const double got = S.samples[(i * rows + r) * nvar + k], want = sampleValue(x, end, r, k);
+        const bool own = std::fabs(got - want) < 1e-7;
+        if (k == 1) {
+          received[r] += !own;
+          continue;
+        }
+        if (own) {
+          if (r % ns != 0 && w > 1e-9) bad++;  // exact here, blended elsewhere
+          if (r % ns != 0 && w < 0) w = 0;
+          continue;
+        }
+        if (r % ns == 0) {  // the newest row is always exact
+          bad++;
+          continue;
+        }
+        const double newest = sampleValue(x, end, r - r % ns, k);
+        const double wk = (want - got) / (want - newest);
+        if (w < 0) w = wk;
+        if (wk < -1e-9 || wk > 1 + 1e-9 || std::fabs(wk - w) > 1e-7) bad++;
       }
+    if (w > 1e-9) S.blendedReceptors++;
   }
   MPI_Allreduce(MPI_IN_PLACE, received.data(), rows, MPI_LONG_LONG, MPI_SUM, S.comm);
   for (long long n : received) bad += n == 0;
@@ -464,9 +490,13 @@ void driver_interface_shutdown() {
   }
   int failures = S.failures;
   MPI_Allreduce(MPI_IN_PLACE, &failures, 1, MPI_INT, MPI_MAX, S.comm);
+  long long blended = S.blendedReceptors;
+  MPI_Allreduce(MPI_IN_PLACE, &blended, 1, MPI_LONG_LONG, MPI_SUM, S.comm);
   if (S.rank == 0)
-    std::printf("fake solver %d: %d steps checked, %lld band receptor checks, max error %.2e: %s\n", S.kind,
-                S.checkedSteps, S.bandChecked, S.worstError, failures || S.checkedSteps == 0 ? "FAILED" : "OK");
+    std::printf("fake solver %d: %d steps checked, %lld band receptor checks, max error %.2e, %lld receptor samples "
+                "blended (chained stencils): %s\n",
+                S.kind, S.checkedSteps, S.bandChecked, S.worstError, blended,
+                failures || S.checkedSteps == 0 ? "FAILED" : "OK");
   std::fflush(stdout);
   if (failures || S.checkedSteps == 0) MPI_Abort(MPI_COMM_WORLD, 3);
 }
