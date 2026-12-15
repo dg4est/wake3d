@@ -285,6 +285,10 @@ void Driver::check_input_file() {
 void Driver::refresh_mesh() { overset_->set_mesh(solver_->mesh(cfg_.dim)); }
 
 void Driver::regrid(bool efficient) {
+  // where the grids are now: they moved in the step since the last connectivity (a restart
+  // has read these positions, and must refine the same places)
+  if (cfg_.mesh_motion) overset_->update_coordinates();
+
   // barriers between the phases, as in the C driver: each phase's time is its
   // own work, not the wait for ranks still busy in the phase before
   Phases<4> phases(comm_);
