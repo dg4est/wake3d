@@ -27,7 +27,9 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
   }
 
   real2ghost_ = lib_.optional<VoidFn>("driver_interface_real2ghost");
-  iblank_flipper_ = lib_.optional<VoidFn>("driver_interface_iblank_flipper");
+  iblank_corrector_ = lib_.optional<VoidFn>("driver_interface_iblank_corrector");
+  // (the name before: solver builds that still export it)
+  if (!iblank_corrector_) iblank_corrector_ = lib_.optional<VoidFn>("driver_interface_iblank_flipper");
   get_igbp_ = lib_.optional<GetIgbpFn>("driver_interface_get_igbp_data");
   igbp_regrid_ = lib_.optional<IgbpRegridFn>("driver_interface_igbp_regrid");
   surface_regrid_ = lib_.optional<SurfaceRegridFn>("driver_interface_surface_regrid");

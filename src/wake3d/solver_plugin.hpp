@@ -81,7 +81,7 @@ class SolverPlugin {
    *  False if the solver has no such function. */
   bool set_restart_replicate(bool on) const;
   void real2ghost() const { if (real2ghost_) real2ghost_(); }
-  void iblank_flipper() const { if (iblank_flipper_) iblank_flipper_(); }
+  void iblank_corrector() const { if (iblank_corrector_) iblank_corrector_(); }
   void get_igbp_data(int& n, int*& index, double*& dx) const;
   void igbp_regrid(int n, double* x, double* y, double* z, double* dx) const;
   bool has_surface_regrid() const { return surface_regrid_ != nullptr; }
@@ -136,7 +136,7 @@ class SolverPlugin {
   GetPointersFn* get_pointers_ = nullptr;
 
   VoidFn* real2ghost_ = nullptr;
-  VoidFn* iblank_flipper_ = nullptr;
+  VoidFn* iblank_corrector_ = nullptr;
   GetIgbpFn* get_igbp_ = nullptr;
   IgbpRegridFn* igbp_regrid_ = nullptr;
   SurfaceRegridFn* surface_regrid_ = nullptr;
