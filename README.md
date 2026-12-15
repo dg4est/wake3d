@@ -331,6 +331,91 @@ of their nodes were holes and fills those that become field nodes, as long as th
 mesh keeps its connectivity. The turbulence exchange below fills the same nodes. A
 solver that stores older time levels should reset them at such a node.
 
+## Coupling in time
+
+By default the grids exchange once, at the start of a step, and every solver keeps
+the received values constant until the next one. The coupling is then first order in
+time, whatever the order of the solvers. Two other modes let each solver, with its
+own time scheme and its own smaller steps, take received values at the times of its
+stages:
+
+```
+overset_coupling: extrapolate    # lagged (default) | extrapolate | iterate
+overset_time_samples: 2          # solutions in time each value is made from: 2 (second order), 3 or 4
+overset_window_iterations: 1     # iterate: repetitions of every step
+window_repeat0: 0                # iterate: group 0 keeps its first result (default 1: repeat)
+overset_coupling3: lagged        # group 3's receptors keep the values at the start of a step
+```
+
+* `extrapolate`: the donors keep their solutions at the starts of the last steps and
+  send them all in one exchange, which needs no more messages than `lagged`.
+* `iterate`: after the step, the solutions at its end are exchanged as well and the
+  step is repeated, interpolating in time. It costs one more solve per repetition.
+  One repetition is normally enough. With `window_repeat<g>: 0` a group with an
+  explicit solver keeps its first result and only the implicit ones repeat; these
+  continue their iterations from where they were.
+* `overset_coupling<g>: lagged`: group g is coupled as with `lagged`, both ways, while
+  the others extrapolate or iterate: its receptors keep the values at the start of each
+  step, and so do the receptors it is the donor of (its samples carry the flag 64; a
+  receiver holds a point whose interpolated flag is above 1.5; dg4est: overset faces).
+  The exchange is the same for all groups. It is not needed for a tower on terrain:
+  its load swung (up to 17 %) with a TIOGA without `tioga_dataupdate_levels_` (see
+  below); with it, extrapolating every group gave the tower 0.8 % and the blades 0.3 %
+  from the iterated loads, against 1.0 % and 0.4 % with the tower lagged.
+
+The donors keep the samples, so the receivers can change with motion and regridding.
+The first steps of a run use the solutions there are: the first one is as `lagged`,
+which leaves an error of second order with more than 2 samples as well. A restart
+continues with the earlier solutions from the restart files, if every solver has them
+(the log says how many); if not, it starts like a new run, and the loads ring for some
+steps. The turbulence variables are exchanged once per step in all modes. Every
+solver must be unsteady (`tacc<g>: 1`) and have four calls:
+
+```c
+/* before driver_interface_initialize: samples in time (with the one at the end of the
+ * step), and whether steps will be repeated */
+void driver_interface_set_time_samples(int *nsamples, int *repeat);
+/* q(nvar, 3*nsamples, node): the solution at the start of this step, of the one before, ...,
+ * then rows c and d (below); end: that at the end of this step alone (nsamples is 1) */
+void driver_interface_send_samples(int *end, int *nvar, int *nsamples, double **q);
+/* q now holds the received values; the first nvalid samples are of different times */
+void driver_interface_receive_samples(int *end, int *nvar, int *nsamples, int *nvalid);
+/* the next driver_interface_unsteady_update repeats the last one */
+void driver_interface_repeat_window();
+```
+
+and may have a fifth one, for restarts:
+
+```c
+/* after initialize and set_time_samples: solutions at the starts of earlier steps that the
+ * restart files had (they are the older samples of the first send_samples) */
+void driver_interface_get_time_samples(int *nsamples);
+```
+
+A sample follows its node. After the rows `q` of all samples come two more sets of
+rows, which are interpolated with them:
+
+* `c`: what a receiver at rest adds to the sample: `-d . grad(q)`, the donor's gradient;
+* `d`: where the node was at the sample's time, from where it is now (3 values), and
+  as 4th value 1 from an implicit solver, 0 from an explicit one.
+
+A solver at rest sends zeros for the motion and uses `q + c`. A receiver that moves uses
+`q + (d_own - d) . grad(q)` with its own gradient. For meshes that move together, such as
+a blade and its hub, the difference is zero, and gradients across boundary layers do
+not matter.
+
+The three sets of rows go to TIOGA as sets of `nsamples` time levels
+(`tioga_dataupdate_levels_`). A donor node that is itself a receptor, as in the
+chained stencils next to the ground of a buried mesh, gives every level its newest
+one: it holds the receiver's own data of this update, and extrapolating that made
+the load of a tower on terrain swing by up to 17 %, from a disturbance at its foot.
+
+Two NSU3D meshes stay lagged with each other in every mode: sound crosses their overlap
+many times in a step, and a blade and its hub diverged when they extrapolated each
+other's solution, or repeated the step with the one at its end (also with half of the
+change). NSU3D's receptors with an implicit donor keep the value at the start of the
+step, on the moving node. The coupling in time acts between NSU3D and an explicit dg4est.
+
 ## Turbulence variables
 
 The data update exchanges the flow variables (`number_fields:`). A solver keeps

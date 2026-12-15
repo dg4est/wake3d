@@ -252,7 +252,7 @@ void OversetCoupler::register_and_connect(bool user_resolution) {
   set_resolutions(user_resolution);
   tioga_.preprocess_grids();
   tioga_.perform_connectivity();
-  solver_.iblank_flipper();
+  solver_.iblank_corrector();
   if (s_.high_order_mode) tioga_.perform_connectivity_high_order();
   report_sliding();  // after the receptor-point decision, which may drop band receptors
 }
@@ -260,6 +260,41 @@ void OversetCoupler::register_and_connect(bool user_resolution) {
 void OversetCoupler::data_update() {
   tioga_.data_update(mesh_.soln, s_.nfield);
   turbulence_.update(mesh_);
+}
+
+/** overset_coupling<g>: lagged: the flag of the samples (row 2n, value 4; 1 for an implicit
+ *  solver) becomes kHoldFlag at every node, so that receivers keep this group's values at the
+ *  start of the step as well (node-based solvers; buffer [node][3n][nvar]). The flag is
+ *  interpolated like the data, and a donor cell may hold nodes whose values came from another
+ *  mesh in the same exchange (receptor nodes, near the ground): a receiver holds a point above
+ *  1.5, so with 64 a point with a share of 1/40 or more of this group's nodes is held, while
+ *  points from implicit groups alone stay at 1 at most. */
+constexpr double kHoldFlag = 64.0;
+static double* mark_hold(double* q, int nnode, int nvar, int n, bool hold) {
+  if (!hold || !q || nvar < 4) return q;
+  for (long i = 0; i < nnode; ++i) q[(i * 3 * n + 2 * n) * nvar + 3] = kHoldFlag;
+  return q;
+}
+
+void OversetCoupler::data_update_window_start() {
+  const int n = s_.time_samples;
+  window_starts_ = std::min(window_starts_ + 1, n);
+  const bool hold = s_.receive_lagged && !mesh_.is_high_order();
+  // (sets of n time levels: q, c, d; a donor's receptor nodes, which hold the receiver's
+  //  data of this update near a buried base, give their newest level to all levels, so
+  //  that the receiver does not extrapolate its own data back to itself)
+  tioga_.data_update_samples(mark_hold(solver_.send_samples(false, s_.nfield, n), mesh_.nnode, s_.nfield, n, hold),
+                             s_.nfield, 3 * n, n);
+  // one valid sample: the receptors keep the values at the start of the window
+  solver_.receive_samples(false, s_.nfield, n, s_.receive_lagged ? 1 : window_starts_);
+  turbulence_.update(mesh_);
+}
+
+void OversetCoupler::data_update_window_end() {
+  const bool hold = s_.receive_lagged && !mesh_.is_high_order();
+  tioga_.data_update_samples(mark_hold(solver_.send_samples(true, s_.nfield, 1), mesh_.nnode, s_.nfield, 1, hold),
+                             s_.nfield, 3);  // collective
+  if (!s_.receive_lagged) solver_.receive_samples(true, s_.nfield, 1, 1);
 }
 
 }  // namespace wake3d

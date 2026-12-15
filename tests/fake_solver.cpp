@@ -25,6 +25,10 @@
  * prescribed values 7 8 from the background), `prescribed` (no donor runs the
  * model: 7 8, unless values of its own come back through the donor's receptors) or `own` (nothing accepted).
  *
+ * With `overset_coupling` in the driver's input (exchange of samples in time) the rows
+ * of every sample are checked as well, linear in x and different from each other, and
+ * the calls: `window_repeat 0|1` says whether this group repeats its steps.
+ *
  * The step then moves the mesh and resets the solution. driver_interface_shutdown
  * reports and aborts the run if any check failed.
  */
@@ -61,6 +65,13 @@ struct State {
   std::vector<double> x0, xyz, soln, turb;
   std::vector<int> hex, iblank, wall, outer, sliding, layer, row;
   int failures = 0, checkedSteps = 0;
+
+  int nsamples = 0, expectRepeat = 1;  // coupling in time
+  int restored = 0, expectRestored = 0;  // earlier solutions after a restart: this solver's, all solvers'
+  bool repeat = false, repeating = false;
+  int ends = 0, repeats = 0, samplesChecked = 0;
+  long long blendedReceptors = 0;  ///< receptor checks with older rows blended (chained stencils)
+  std::vector<double> xStart, samples;
   double worstError = 0;
   long long bandChecked = 0;
 } S;
@@ -233,6 +244,59 @@ void checkTurbulence() {
 }
 
 /** The checks of one step, on the values the driver's data update brought. */
+/** Value k of a row of the samples in time, at the place of the exchange. */
+double sampleValue(const double* x, int end, int row, int k) {
+  return field(x) + (k == 1 ? offset() : 100.0 * k) + 1000 * row + 50000 * end;
+}
+
+void checkSamples(int end, int nvar, int ns) {
+  // Rows come in three sets (q, c, d) of ns time levels, the newest first. Every
+  // receptor gets the donors' rows exactly, except where a donor stencil holds receptor
+  // nodes that the receiving mesh filled itself (chained stencils): TIOGA gives those
+  // nodes' newest level in every level (tioga_dataupdate_levels_), so an older row is a
+  // blend of the exact row and the newest one, by the weight w of those nodes, which is
+  // the same for every older row and every value of the receptor.
+  const int rows = ns * 3;
+  long long bad = 0;
+  std::vector<long long> received(rows, 0);  // value 1 has the group's offset: another one's came
+  for (size_t i = 0; i < S.iblank.size(); i++) {
+    if (S.iblank[i] != -1) continue;
+    const double* x = &S.xStart[3 * i];
+    double w = -1;  // the blend weight of this receptor (-1: none yet)
+    for (int r = 0; r < rows; r++)
+      for (int k = 0; k < nvar; k++) {
+        const double got = S.samples[(i * rows + r) * nvar + k], want = sampleValue(x, end, r, k);
+        const bool own = std::fabs(got - want) < 1e-7;
+        if (k == 1) {
+          received[r] += !own;
+          continue;
+        }
+        if (own) {
+          if (r % ns != 0 && w > 1e-9) bad++;  // exact here, blended elsewhere
+          if (r % ns != 0 && w < 0) w = 0;
+          continue;
+        }
+        if (r % ns == 0) {  // the newest row is always exact
+          bad++;
+          continue;
+        }
+        const double newest = sampleValue(x, end, r - r % ns, k);
+        const double wk = (want - got) / (want - newest);
+        if (w < 0) w = wk;
+        if (wk < -1e-9 || wk > 1 + 1e-9 || std::fabs(wk - w) > 1e-7) bad++;
+      }
+    if (w > 1e-9) S.blendedReceptors++;
+  }
+  MPI_Allreduce(MPI_IN_PLACE, received.data(), rows, MPI_LONG_LONG, MPI_SUM, S.comm);
+  for (long long n : received) bad += n == 0;
+  MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_LONG_LONG, MPI_MAX, S.comm);
+  if (bad) {
+    S.failures++;
+    if (S.rank == 0) std::printf("fake solver %d: step %d: FAILED: %lld wrong samples (end %d)\n", S.kind, S.step, bad, end);
+  }
+  S.samplesChecked++;
+}
+
 void check() {
   const size_t n = S.xyz.size() / 3;
   long long bad[6] = {};  // inexact, band from the wrong group, uncut inside, holes in a half, interface iblank, receptors
@@ -309,6 +373,8 @@ void driver_interface_initialize() {
     else if (key == "turbulence") in >> S.turbModel;
     else if (key == "turbulence_expect") in >> S.turbExpect;
     else if (key == "spin") in >> S.spin;
+    else if (key == "window_repeat") in >> S.expectRepeat;
+    else if (key == "restored") in >> S.restored >> S.expectRestored;
     else if (key == "pitch_amplitude_deg") {
       in >> S.pitchAmplitude;
       S.pitchAmplitude *= kPi / 180;
@@ -329,7 +395,47 @@ void driver_interface_initialize() {
 
 void driver_interface_steady_update(int*) {}
 
+void driver_interface_set_time_samples(int* nsamples, int* repeat) {
+  S.nsamples = *nsamples;
+  S.repeat = *repeat != 0;
+}
+
+void driver_interface_get_time_samples(int* nsamples) { *nsamples = S.restored; }
+
+void driver_interface_send_samples(int* end, int* nvar, int* nsamples, double** q) {
+  if (!*end) S.xStart = S.xyz;
+  const int rows = *nsamples * 3;
+  S.samples.resize(S.iblank.size() * rows * *nvar);
+  for (size_t i = 0; i < S.iblank.size(); i++)
+    for (int r = 0; r < rows; r++)
+      for (int k = 0; k < *nvar; k++) S.samples[(i * rows + r) * *nvar + k] = sampleValue(&S.xStart[3 * i], *end, r, k);
+  *q = S.samples.data();
+}
+
+void driver_interface_receive_samples(int* end, int* nvar, int* nsamples, int* nvalid) {
+  if (*nsamples != (*end ? 1 : S.nsamples) || *nvalid != std::min(*end ? 1 : S.step + 1 + S.expectRestored, *nsamples)) {
+    S.failures++;
+    if (S.rank == 0) std::printf("fake solver %d: step %d: FAILED: %d samples, %d valid\n", S.kind, S.step, *nsamples, *nvalid);
+  }
+  checkSamples(*end, *nvar, *nsamples);
+  if (*end) {
+    S.ends++;
+    return;
+  }
+  const int rows = *nsamples * 3;  // the newest is the solution
+  for (size_t i = 0; i < S.iblank.size(); i++)
+    if (S.iblank[i] == -1)
+      for (int k = 0; k < 2; k++) S.soln[kNfield * i + k] = S.samples[i * rows * *nvar + k];
+}
+
+void driver_interface_repeat_window() { S.repeating = true; }
+
 void driver_interface_unsteady_update(int*) {
+  if (S.repeating) {
+    S.repeating = false;
+    S.repeats++;
+    return;
+  }
   check();
   if (S.turbModel) checkTurbulence();
   S.step++;
@@ -381,11 +487,20 @@ void driver_interface_get_sliding_nodes(int*, int* id, int* nnodes, int** nodes)
 }
 
 void driver_interface_shutdown() {
+  if (S.nsamples && (S.ends != (S.repeat ? S.checkedSteps : 0) || S.repeats != S.ends * S.expectRepeat ||
+                     S.samplesChecked != S.checkedSteps + S.ends)) {
+    S.failures++;
+    if (S.rank == 0) std::printf("fake solver %d: FAILED: %d exchanges at the end of %d steps, %d repeated\n", S.kind, S.ends, S.checkedSteps, S.repeats);
+  }
   int failures = S.failures;
   MPI_Allreduce(MPI_IN_PLACE, &failures, 1, MPI_INT, MPI_MAX, S.comm);
+  long long blended = S.blendedReceptors;
+  MPI_Allreduce(MPI_IN_PLACE, &blended, 1, MPI_LONG_LONG, MPI_SUM, S.comm);
   if (S.rank == 0)
-    std::printf("fake solver %d: %d steps checked, %lld band receptor checks, max error %.2e: %s\n", S.kind,
-                S.checkedSteps, S.bandChecked, S.worstError, failures || S.checkedSteps == 0 ? "FAILED" : "OK");
+    std::printf("fake solver %d: %d steps checked, %lld band receptor checks, max error %.2e, %lld receptor samples "
+                "blended (chained stencils): %s\n",
+                S.kind, S.checkedSteps, S.bandChecked, S.worstError, blended,
+                failures || S.checkedSteps == 0 ? "FAILED" : "OK");
   std::fflush(stdout);
   if (failures || S.checkedSteps == 0) MPI_Abort(MPI_COMM_WORLD, 3);
 }

@@ -1,5 +1,6 @@
 #include "wake3d/driver.hpp"
 
+#include <algorithm>
 #include <array>
 #include <system_error>
 
@@ -144,6 +145,21 @@ void Driver::initialize(const std::filesystem::path& input) {
     throw Error("solver dimension mismatch", true);
   }
 
+  if (cfg_.coupling != Config::Coupling::Lagged) {
+    if (!comm_.all(solver_->has_time_samples())) {
+      if (!solver_->has_time_samples() && group_comm_.is_root()) {
+        log::rank_error("overset_coupling: solver %s has no driver_interface_set_time_samples/_send_samples/"
+                        "_receive_samples/_repeat_window", solver_->name().c_str());
+      }
+      throw Error("a solver cannot couple in time", true);
+    }
+    if (!tioga_->has_samples()) throw Error("overset_coupling needs a TIOGA with tioga_dataupdate_samples_", true);
+    if (!tioga_->has_levels() && cfg_.time_samples > 1)
+      log::info(" [wake3d] overset_coupling: this TIOGA has no tioga_dataupdate_levels_: receptor nodes in donor "
+                "stencils (near a buried base) pass the receiver's own data back extrapolated");
+    solver_->set_time_samples(cfg_.time_samples, cfg_.window_iterations > 0);
+  }
+
   const MeshView mesh = solver_->mesh(cfg_.dim);
 
   // a body tag unique over all groups
@@ -189,9 +205,22 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.receptor_only = cfg_.receptor_only;
   s.accept_turbulence = cfg_.accept_turbulence;
   s.turbulence_value = cfg_.turbulence_value;
+  s.time_samples = cfg_.coupling == Config::Coupling::Lagged ? 1 : cfg_.time_samples;
+  s.receive_lagged = cfg_.receive_lagged;
+  if (cfg_.receive_lagged && group_comm_.is_root()) {
+    log::print("   Grp[%4d][%8s] overset_coupling%d: lagged (its receptors keep the values at the start of a step)",
+               cfg_.group, solver_->name().c_str(), cfg_.group);
+  }
   s.group = cfg_.group;
   s.sliding = cfg_.sliding;
   overset_ = std::make_unique<OversetCoupler>(comm_, *tioga_, *solver_, s);
+  if (cfg_.restart_counter && s.time_samples > 1) {
+    // as many as every solver has: the first step then extrapolates as it would have without the restart
+    const int restored = std::max(comm_.min(solver_->restored_time_samples()), 0);
+    overset_->set_restored_windows(std::min(restored, s.time_samples - 1));
+    log::info(" [wake3d] overset_coupling: restart with %d earlier solution%s%s", restored, restored == 1 ? "" : "s",
+              restored ? "" : " (a solver has none in its restart files: the first step is lagged)");
+  }
   overset_->set_mesh(mesh);
 
   igbp_ = std::make_unique<IgbpGather>(comm_, *solver_, cfg_.dim);
@@ -207,6 +236,17 @@ void Driver::initialize(const std::filesystem::path& input) {
     overset_->register_and_connect(true);
     solver_->real2ghost();
     overset_->data_update();
+  }
+
+  // a restart's solver knows before its first regrid that it receives at faces (asking for the
+  // callbacks tells it): dg4est then keeps cells with and without a current solution apart,
+  // as in the regrids of the run before
+  if (cfg_.restart_counter && s.face_exchange && s.high_order_group) {
+    SolverPlugin::CountFacesFn* count = nullptr;
+    SolverPlugin::GetFacesFn* get = nullptr;
+    SolverPlugin::SetFaceValuesFn* set = nullptr;
+    SolverPlugin::CellsWithDataFn* data = nullptr;
+    solver_->face_callbacks(count, get, set, data);
   }
 
   // dg4est builds its tree from the full gather on the first pass; a restart
@@ -256,6 +296,10 @@ void Driver::check_input_file() {
 void Driver::refresh_mesh() { overset_->set_mesh(solver_->mesh(cfg_.dim)); }
 
 void Driver::regrid(bool efficient) {
+  // where the grids are now: they moved in the step since the last connectivity (a restart
+  // has read these positions, and must refine the same places)
+  if (cfg_.mesh_motion) overset_->update_coordinates();
+
   // barriers between the phases, as in the C driver: each phase's time is its
   // own work, not the wait for ranks still busy in the phase before
   Phases<4> phases(comm_);
@@ -310,11 +354,27 @@ void Driver::reconnect_moving_mesh() {
 
 void Driver::time_step() {
   solver_->real2ghost();
-  overset_->data_update();
+  if (cfg_.coupling == Config::Coupling::Lagged) {
+    overset_->data_update();
+  } else {
+    overset_->data_update_window_start();
+  }
+  solve();
+
+  // repeat the step with the solutions at its end
+  for (int k = 0; k < cfg_.window_iterations; ++k) {
+    solver_->real2ghost();
+    overset_->data_update_window_end();
+    if (cfg_.window_repeat) solver_->repeat_window();
+    solve(cfg_.window_repeat);
+  }
+}
+
+void Driver::solve(bool active) {
   comm_.barrier();  // as in the C driver: every group starts the solve together
 
   const double t1 = mpi::wtime();
-  solver_->update(cfg_.time_accurate, cfg_.runtime.ncyc + ncyc_increase_);
+  if (active) solver_->update(cfg_.time_accurate, cfg_.runtime.ncyc + ncyc_increase_);
   const double t_done = mpi::wtime();
   comm_.barrier();  // every group has finished
   const double wtime = t_done - t1;

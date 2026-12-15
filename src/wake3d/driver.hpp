@@ -41,6 +41,7 @@ class Driver {
   void time_loop();
   void spin_test();
   void time_step();
+  void solve(bool active = true);  ///< one update of this rank's solver (if active), with the timings
   void time_step_nearbody_move();
   void check_input_file();
   void output_solution(int index);

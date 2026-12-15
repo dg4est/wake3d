@@ -27,7 +27,9 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
   }
 
   real2ghost_ = lib_.optional<VoidFn>("driver_interface_real2ghost");
-  iblank_flipper_ = lib_.optional<VoidFn>("driver_interface_iblank_flipper");
+  iblank_corrector_ = lib_.optional<VoidFn>("driver_interface_iblank_corrector");
+  // (the name before: solver builds that still export it)
+  if (!iblank_corrector_) iblank_corrector_ = lib_.optional<VoidFn>("driver_interface_iblank_flipper");
   get_igbp_ = lib_.optional<GetIgbpFn>("driver_interface_get_igbp_data");
   igbp_regrid_ = lib_.optional<IgbpRegridFn>("driver_interface_igbp_regrid");
   surface_regrid_ = lib_.optional<SurfaceRegridFn>("driver_interface_surface_regrid");
@@ -43,6 +45,11 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
       lib_.optional<FaceGradientCallbacksFn>("driver_interface_get_face_gradient_callbacks");
   cells_with_data_ = lib_.optional<CellsWithDataCallbackFn>("driver_interface_get_cells_with_data_callback");
   turb_data_ = lib_.optional<TurbDataFn>("driver_interface_get_turb_data");
+  set_samples_ = lib_.optional<SetSamplesFn>("driver_interface_set_time_samples");
+  get_samples_ = lib_.optional<SetFlagFn>("driver_interface_get_time_samples");
+  send_samples_ = lib_.optional<SendSamplesFn>("driver_interface_send_samples");
+  receive_samples_ = lib_.optional<ReceiveSamplesFn>("driver_interface_receive_samples");
+  repeat_window_ = lib_.optional<VoidFn>("driver_interface_repeat_window");
 
   // sliding boundaries: both functions or neither
   sliding_count_ = lib_.optional<SlidingCountFn>("driver_interface_get_sliding_count");
@@ -87,6 +94,29 @@ SolverPlugin::CellsWithDataFn* SolverPlugin::cells_with_data() const {
   CellsWithDataFn* data = nullptr;
   if (cells_with_data_) cells_with_data_(&data);
   return data;
+}
+
+void SolverPlugin::set_time_samples(int nsamples, bool repeat) const {
+  int flag = repeat ? 1 : 0;
+  set_samples_(&nsamples, &flag);
+}
+
+int SolverPlugin::restored_time_samples() const {
+  int n = 0;
+  if (get_samples_) get_samples_(&n);
+  return n;
+}
+
+double* SolverPlugin::send_samples(bool end, int nvar, int nsamples) const {
+  int flag = end ? 1 : 0;
+  double* q = nullptr;
+  send_samples_(&flag, &nvar, &nsamples, &q);
+  return q;
+}
+
+void SolverPlugin::receive_samples(bool end, int nvar, int nsamples, int nvalid) const {
+  int flag = end ? 1 : 0;
+  receive_samples_(&flag, &nvar, &nsamples, &nvalid);
 }
 
 TurbulenceView SolverPlugin::turbulence() const {
