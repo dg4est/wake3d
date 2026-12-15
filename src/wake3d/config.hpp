@@ -131,6 +131,10 @@ struct Config {
   /** window_repeat<g>: 0 keeps the group's first result when windows are repeated; only
    *  the other groups (implicit ones, that continue their iterations) repeat them. */
   bool window_repeat = true;
+  /** overset_coupling<g>: lagged keeps the group's receptors at the values of the
+   *  start of a step, as the lagged coupling does, while the other groups
+   *  extrapolate or iterate (the exchange itself is the same for all). */
+  bool receive_lagged = false;
   /** accept_turbulence<g>: 1 gives the group's receptors the turbulence
    *  variables of donors that run the same model. */
   bool accept_turbulence = false;

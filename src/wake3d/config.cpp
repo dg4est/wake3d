@@ -67,7 +67,7 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncompos
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
   for (int g = 0; g < ngroups; ++g) {
     for (const char* stem : {"group", "translation", "receptor_only", "tacc", "restart_replicate_transform",
-                             "accept_turbulence", "turbulence_value", "window_repeat"}) {
+                             "accept_turbulence", "turbulence_value", "window_repeat", "overset_coupling"}) {
       (void)in.get_string(key(stem, g));
     }
   }
@@ -311,6 +311,14 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   c.receptor_only = in.get_int_or(key("receptor_only", c.group), 0) != 0;
   c.time_accurate = in.get_int_or(key("tacc", c.group), 1) != 0;
   c.window_repeat = in.get_int_or(key("window_repeat", c.group), 1) != 0;
+  if (const auto g = in.get_string(key("overset_coupling", c.group))) {
+    if (*g == "lagged") {
+      c.receive_lagged = c.coupling != Coupling::Lagged;
+    } else if (*g != coupling) {
+      throw Error(log::format("overset_coupling%d must be lagged or the same as overset_coupling (%s): '%s'",
+                              c.group, coupling.c_str(), g->c_str()));
+    }
+  }
   if (c.coupling != Coupling::Lagged && !c.time_accurate) {
     throw Error(log::format("group %d is steady (tacc%d: 0): overset_coupling must be lagged", c.group, c.group));
   }

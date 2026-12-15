@@ -127,9 +127,21 @@ void test_config() {
   const Config it = Config::load(InputFile::parse(text + "overset_coupling: iterate\nwindow_repeat0: 0\n", "cfg"),
                                  "input.wake3d", 0, 5);
   CHECK(it.coupling == Config::Coupling::Iterate && it.time_samples == 2 && it.window_iterations == 1 && !it.window_repeat);
+  CHECK(!c.receive_lagged && !ex.receive_lagged);
+  // per group: lagged receptors (group 0 here; rank 4 is in group 1, made unsteady)
+  std::string unsteady = text;
+  unsteady.replace(unsteady.find("tacc1: 0"), 8, "tacc1: 1");
+  const InputFile mixed = InputFile::parse(unsteady + "overset_coupling: extrapolate\noverset_coupling0: lagged\n", "cfg");
+  CHECK(Config::load(mixed, "input.wake3d", 0, 5).receive_lagged);
+  CHECK(!Config::load(mixed, "input.wake3d", 4, 5).receive_lagged);
+  CHECK(!Config::load(InputFile::parse(text + "overset_coupling0: lagged\n", "cfg"), "input.wake3d", 0, 5).receive_lagged);
+  CHECK(!Config::load(InputFile::parse(text + "overset_coupling: extrapolate\noverset_coupling0: extrapolate\n", "cfg"),
+                      "input.wake3d", 0, 5).receive_lagged);
   for (const char* bad : {"overset_coupling: tight\n", "overset_coupling: extrapolate\noverset_time_samples: 1\n",
                           "overset_coupling: iterate\noverset_window_iterations: 0\n",
-                          "overset_coupling: extrapolate\ntacc0: 0\n"}) {
+                          "overset_coupling: extrapolate\ntacc0: 0\n",
+                          "overset_coupling: extrapolate\noverset_coupling0: iterate\n",
+                          "overset_coupling: extrapolate\noverset_coupling0: lag\n"}) {
     CHECK(throws([&] { (void)Config::load(InputFile::parse(text + bad, "cfg"), "input.wake3d", 0, 5); }));
   }
 

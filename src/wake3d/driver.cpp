@@ -202,6 +202,11 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.accept_turbulence = cfg_.accept_turbulence;
   s.turbulence_value = cfg_.turbulence_value;
   s.time_samples = cfg_.coupling == Config::Coupling::Lagged ? 1 : cfg_.time_samples;
+  s.receive_lagged = cfg_.receive_lagged;
+  if (cfg_.receive_lagged && group_comm_.is_root()) {
+    log::print("   Grp[%4d][%8s] overset_coupling%d: lagged (its receptors keep the values at the start of a step)",
+               cfg_.group, solver_->name().c_str(), cfg_.group);
+  }
   s.group = cfg_.group;
   s.sliding = cfg_.sliding;
   overset_ = std::make_unique<OversetCoupler>(comm_, *tioga_, *solver_, s);
