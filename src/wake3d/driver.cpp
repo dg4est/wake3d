@@ -238,6 +238,17 @@ void Driver::initialize(const std::filesystem::path& input) {
     overset_->data_update();
   }
 
+  // a restart's solver knows before its first regrid that it receives at faces (asking for the
+  // callbacks tells it): dg4est then keeps cells with and without a current solution apart,
+  // as in the regrids of the run before
+  if (cfg_.restart_counter && s.face_exchange && s.high_order_group) {
+    SolverPlugin::CountFacesFn* count = nullptr;
+    SolverPlugin::GetFacesFn* get = nullptr;
+    SolverPlugin::SetFaceValuesFn* set = nullptr;
+    SolverPlugin::CellsWithDataFn* data = nullptr;
+    solver_->face_callbacks(count, get, set, data);
+  }
+
   // dg4est builds its tree from the full gather on the first pass; a restart
   // (whose tree already exists) can use the overlap maps
   regrid(cfg_.restart_counter > 0);
