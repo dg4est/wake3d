@@ -67,6 +67,7 @@ struct State {
   int failures = 0, checkedSteps = 0;
 
   int nsamples = 0, expectRepeat = 1;  // coupling in time
+  int restored = 0, expectRestored = 0;  // earlier solutions after a restart: this solver's, all solvers'
   bool repeat = false, repeating = false;
   int ends = 0, repeats = 0, samplesChecked = 0;
   long long blendedReceptors = 0;  ///< receptor checks with older rows blended (chained stencils)
@@ -373,6 +374,7 @@ void driver_interface_initialize() {
     else if (key == "turbulence_expect") in >> S.turbExpect;
     else if (key == "spin") in >> S.spin;
     else if (key == "window_repeat") in >> S.expectRepeat;
+    else if (key == "restored") in >> S.restored >> S.expectRestored;
     else if (key == "pitch_amplitude_deg") {
       in >> S.pitchAmplitude;
       S.pitchAmplitude *= kPi / 180;
@@ -398,6 +400,8 @@ void driver_interface_set_time_samples(int* nsamples, int* repeat) {
   S.repeat = *repeat != 0;
 }
 
+void driver_interface_get_time_samples(int* nsamples) { *nsamples = S.restored; }
+
 void driver_interface_send_samples(int* end, int* nvar, int* nsamples, double** q) {
   if (!*end) S.xStart = S.xyz;
   const int rows = *nsamples * 3;
@@ -409,7 +413,7 @@ void driver_interface_send_samples(int* end, int* nvar, int* nsamples, double** 
 }
 
 void driver_interface_receive_samples(int* end, int* nvar, int* nsamples, int* nvalid) {
-  if (*nsamples != (*end ? 1 : S.nsamples) || *nvalid != std::min(*end ? 1 : S.step + 1, *nsamples)) {
+  if (*nsamples != (*end ? 1 : S.nsamples) || *nvalid != std::min(*end ? 1 : S.step + 1 + S.expectRestored, *nsamples)) {
     S.failures++;
     if (S.rank == 0) std::printf("fake solver %d: step %d: FAILED: %d samples, %d valid\n", S.kind, S.step, *nsamples, *nvalid);
   }

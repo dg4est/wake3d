@@ -62,6 +62,9 @@ class OversetCoupler {
    *  before (the donors keep them), as many as OversetSettings::time_samples, and the
    *  turbulence variables of now. */
   void data_update_window_start();
+  /** Coupling in time: after a restart, the solvers have the solutions at the starts of the
+   *  last \p n windows. */
+  void set_restored_windows(int n) { window_starts_ = n; }
   /** Coupling in time: exchanges the solution that every grid reached at the window's end. */
   void data_update_window_end();
 
@@ -93,7 +96,7 @@ class OversetCoupler {
   bool atm_compressed_ = false;
   int atm_nhex_ = 0;
   bool sliding_checked_ = false;
-  int window_starts_ = 0;  ///< data_update_window_start calls: the solvers have that many samples
+  int window_starts_ = 0;  ///< window starts of which the solvers have the solution
 };
 
 }  // namespace wake3d

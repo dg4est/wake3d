@@ -364,9 +364,11 @@ overset_coupling3: lagged        # group 3's receptors keep the values at the st
   from the iterated loads, against 1.0 % and 0.4 % with the tower lagged.
 
 The donors keep the samples, so the receivers can change with motion and regridding.
-The first steps of a run (and of a restart) use the solutions there are: the first
-one is as `lagged`, which leaves an error of second order with more than 2 samples as
-well. The turbulence variables are exchanged once per step in all modes. Every
+The first steps of a run use the solutions there are: the first one is as `lagged`,
+which leaves an error of second order with more than 2 samples as well. A restart
+continues with the earlier solutions from the restart files, if every solver has them
+(the log says how many); if not, it starts like a new run, and the loads ring for some
+steps. The turbulence variables are exchanged once per step in all modes. Every
 solver must be unsteady (`tacc<g>: 1`) and have four calls:
 
 ```c
@@ -380,6 +382,14 @@ void driver_interface_send_samples(int *end, int *nvar, int *nsamples, double **
 void driver_interface_receive_samples(int *end, int *nvar, int *nsamples, int *nvalid);
 /* the next driver_interface_unsteady_update repeats the last one */
 void driver_interface_repeat_window();
+```
+
+and may have a fifth one, for restarts:
+
+```c
+/* after initialize and set_time_samples: solutions at the starts of earlier steps that the
+ * restart files had (they are the older samples of the first send_samples) */
+void driver_interface_get_time_samples(int *nsamples);
 ```
 
 A sample follows its node. After the rows `q` of all samples come two more sets of

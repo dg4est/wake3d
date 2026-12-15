@@ -46,6 +46,7 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
   cells_with_data_ = lib_.optional<CellsWithDataCallbackFn>("driver_interface_get_cells_with_data_callback");
   turb_data_ = lib_.optional<TurbDataFn>("driver_interface_get_turb_data");
   set_samples_ = lib_.optional<SetSamplesFn>("driver_interface_set_time_samples");
+  get_samples_ = lib_.optional<SetFlagFn>("driver_interface_get_time_samples");
   send_samples_ = lib_.optional<SendSamplesFn>("driver_interface_send_samples");
   receive_samples_ = lib_.optional<ReceiveSamplesFn>("driver_interface_receive_samples");
   repeat_window_ = lib_.optional<VoidFn>("driver_interface_repeat_window");
@@ -98,6 +99,12 @@ SolverPlugin::CellsWithDataFn* SolverPlugin::cells_with_data() const {
 void SolverPlugin::set_time_samples(int nsamples, bool repeat) const {
   int flag = repeat ? 1 : 0;
   set_samples_(&nsamples, &flag);
+}
+
+int SolverPlugin::restored_time_samples() const {
+  int n = 0;
+  if (get_samples_) get_samples_(&n);
+  return n;
 }
 
 double* SolverPlugin::send_samples(bool end, int nvar, int nsamples) const {

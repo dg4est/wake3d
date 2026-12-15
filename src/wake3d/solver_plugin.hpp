@@ -105,6 +105,9 @@ class SolverPlugin {
    *  driver_interface_set_time_samples, _send_samples, _receive_samples and _repeat_window. */
   bool has_time_samples() const { return set_samples_ && send_samples_ && receive_samples_ && repeat_window_; }
   void set_time_samples(int nsamples, bool repeat) const;
+  /** Solutions at the starts of earlier windows that the solver has from its restart files
+   *  (driver_interface_get_time_samples, optional: 0 without it). Collective in the group. */
+  int restored_time_samples() const;
   /** The data to exchange: the solution at the last window starts, or (\p end) that at the
    *  end of this window, one sample; three rows of \p nvar values for each (README). */
   double* send_samples(bool end, int nvar, int nsamples) const;
@@ -150,6 +153,7 @@ class SolverPlugin {
   CellsWithDataCallbackFn* cells_with_data_ = nullptr;
   TurbDataFn* turb_data_ = nullptr;
   SetSamplesFn* set_samples_ = nullptr;
+  SetFlagFn* get_samples_ = nullptr;
   SendSamplesFn* send_samples_ = nullptr;
   ReceiveSamplesFn* receive_samples_ = nullptr;
   VoidFn* repeat_window_ = nullptr;

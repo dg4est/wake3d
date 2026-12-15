@@ -1,5 +1,6 @@
 #include "wake3d/driver.hpp"
 
+#include <algorithm>
 #include <array>
 #include <system_error>
 
@@ -213,6 +214,13 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.group = cfg_.group;
   s.sliding = cfg_.sliding;
   overset_ = std::make_unique<OversetCoupler>(comm_, *tioga_, *solver_, s);
+  if (cfg_.restart_counter && s.time_samples > 1) {
+    // as many as every solver has: the first step then extrapolates as it would have without the restart
+    const int restored = std::max(comm_.min(solver_->restored_time_samples()), 0);
+    overset_->set_restored_windows(std::min(restored, s.time_samples - 1));
+    log::info(" [wake3d] overset_coupling: restart with %d earlier solution%s%s", restored, restored == 1 ? "" : "s",
+              restored ? "" : " (a solver has none in its restart files: the first step is lagged)");
+  }
   overset_->set_mesh(mesh);
 
   igbp_ = std::make_unique<IgbpGather>(comm_, *solver_, cfg_.dim);
