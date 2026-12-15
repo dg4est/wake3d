@@ -387,6 +387,12 @@ A solver at rest sends zeros for the motion and uses `q + c`. A receiver that mo
 a blade and its hub, the difference is zero, and gradients across boundary layers do
 not matter.
 
+The three sets of rows go to TIOGA as sets of `nsamples` time levels
+(`tioga_dataupdate_levels_`). A donor node that is itself a receptor, as in the
+chained stencils next to the ground of a buried mesh, gives every level its newest
+one: it holds the receiver's own data of this update, and extrapolating that made
+the load of a tower on terrain swing by up to 17 %, from a disturbance at its foot.
+
 Two NSU3D meshes stay lagged with each other in every mode: sound crosses their overlap
 many times in a step, and a blade and its hub diverged when they extrapolated each
 other's solution, or repeated the step with the one at its end (also with half of the

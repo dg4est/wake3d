@@ -72,9 +72,13 @@ class TiogaPlugin {
   void perform_connectivity() const { connect_(); }
   void perform_connectivity_high_order() const { connect_high_(); }
   void data_update(double* q, int nvar) const;
-  /** data_update of \p nsamples solutions at once (tioga_dataupdate_samples_, optional). */
+  /** data_update of \p nsamples solutions at once (tioga_dataupdate_samples_, optional).
+   *  \p nlevels > 1: the samples are sets of that many time levels, the newest first, and a
+   *  donor's receptor nodes give its stencils the newest level of each set
+   *  (tioga_dataupdate_levels_; a TIOGA without it exchanges them as they are). */
   bool has_samples() const { return dataupdate_samples_ != nullptr; }
-  void data_update_samples(double* q, int nvar, int nsamples) const;
+  bool has_levels() const { return dataupdate_levels_ != nullptr; }
+  void data_update_samples(double* q, int nvar, int nsamples, int nlevels = 1) const;
   /** As data_update, for data that is not the flow solution: values for overset
    *  faces are not handed to the solver. fill: fill the same new field cells and
    *  nodes as the last data_update did (see last_fill). */
@@ -118,6 +122,7 @@ class TiogaPlugin {
   using ResolutionsFn = void(double*, double*);
   using DataUpdateFn = void(double*, int*, char*);
   using SamplesUpdateFn = void(double*, int*, int*, char*);
+  using LevelsUpdateFn = void(double*, int*, int*, int*, char*);
   using LastFillFn = void(int*, int*, const int**);
   using CouplingMeshFn = void(int*, int*, int*, double*, int*, ...);
   using DefineMappingFn = void(int*, int*, int*, int*, int*);
@@ -149,6 +154,7 @@ class TiogaPlugin {
   VoidFn* connect_high_ = nullptr;
   DataUpdateFn* dataupdate_ = nullptr;
   SamplesUpdateFn* dataupdate_samples_ = nullptr;
+  LevelsUpdateFn* dataupdate_levels_ = nullptr;
   CouplingMeshFn* coupling_mesh_ = nullptr;
   DefineMappingFn* define_mapping_ = nullptr;
   VoidFn* compute_mappings_ = nullptr;

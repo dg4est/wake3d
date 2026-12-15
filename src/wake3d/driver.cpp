@@ -153,6 +153,9 @@ void Driver::initialize(const std::filesystem::path& input) {
       throw Error("a solver cannot couple in time", true);
     }
     if (!tioga_->has_samples()) throw Error("overset_coupling needs a TIOGA with tioga_dataupdate_samples_", true);
+    if (!tioga_->has_levels() && cfg_.time_samples > 1)
+      log::info(" [wake3d] overset_coupling: this TIOGA has no tioga_dataupdate_levels_: receptor nodes in donor "
+                "stencils (near a buried base) pass the receiver's own data back extrapolated");
     solver_->set_time_samples(cfg_.time_samples, cfg_.window_iterations > 0);
   }
 

@@ -280,8 +280,11 @@ void OversetCoupler::data_update_window_start() {
   const int n = s_.time_samples;
   window_starts_ = std::min(window_starts_ + 1, n);
   const bool hold = s_.receive_lagged && !mesh_.is_high_order();
+  // (sets of n time levels: q, c, d; a donor's receptor nodes, which hold the receiver's
+  //  data of this update near a buried base, give their newest level to all levels, so
+  //  that the receiver does not extrapolate its own data back to itself)
   tioga_.data_update_samples(mark_hold(solver_.send_samples(false, s_.nfield, n), mesh_.nnode, s_.nfield, n, hold),
-                             s_.nfield, 3 * n);
+                             s_.nfield, 3 * n, n);
   // one valid sample: the receptors keep the values at the start of the window
   solver_.receive_samples(false, s_.nfield, n, s_.receive_lagged ? 1 : window_starts_);
   turbulence_.update(mesh_);
