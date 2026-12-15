@@ -152,6 +152,11 @@ execution, so one that fails or finds nothing (a contour value outside the
 field) does not stop the others. Visualization errors never stop the
 simulation.
 
+Every visualized step logs where its time goes (the slowest rank's seconds):
+preparing the mesh data, each geometry, the total, and the mean total so far:
+
+    [insitu] step 40: mesh data 0.210, vorticity 0.950, picture 0.730; total 1.892 sec (mean 1.885 over 2)
+
 Variables: the conservative variables (`density`, `momentum`, `energy`),
 `velocity`, `pressure`, `mach`, `iblank` (per cell: 1 field, -1 fringe, 0
 hole), `group` and `rank` (the wake3d group and MPI rank of each cell: Ascent
