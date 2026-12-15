@@ -356,10 +356,12 @@ overset_coupling3: lagged        # group 3's receptors keep the values at the st
   continue their iterations from where they were.
 * `overset_coupling<g>: lagged`: group g is coupled as with `lagged`, both ways, while
   the others extrapolate or iterate: its receptors keep the values at the start of each
-  step, and so do the receptors it is the donor of (its samples carry the flag 64; a receiver holds a point whose interpolated flag is above 1.5, which
-  receivers honour; dg4est: overset faces). The exchange is the same for all groups. On a turbine on terrain, extrapolating gave the blades
-  near the iterated loads, but made the tower load swing by up to 15 %; lagged
-  left the tower close to the iterated values.
+  step, and so do the receptors it is the donor of (its samples carry the flag 64; a
+  receiver holds a point whose interpolated flag is above 1.5; dg4est: overset faces).
+  The exchange is the same for all groups. It is not needed for a tower on terrain:
+  its load swung (up to 17 %) with a TIOGA without `tioga_dataupdate_levels_` (see
+  below); with it, extrapolating every group gave the tower 0.8 % and the blades 0.3 %
+  from the iterated loads, against 1.0 % and 0.4 % with the tower lagged.
 
 The donors keep the samples, so the receivers can change with motion and regridding.
 The first steps of a run (and of a restart) use the solutions there are: the first
