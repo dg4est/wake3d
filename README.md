@@ -317,6 +317,18 @@ void driver_interface_get_face_gradient_callbacks(
     void (**set_face_gradients)(int *, int *, int *, int *, double *));
 ```
 
+While TIOGA decides which cells receive, some receptor cells give way and the faces
+move. A solver can list all faces that may become overset faces (those of a receptor
+cell next to a receptor or a field cell) through a third optional call, with the
+callbacks of TIOGA's `tioga_set_candidate_face_callbacks_`. TIOGA then searches for
+their donors once instead of again after every move; the result is the same. A
+face's points must be bit for bit the same in both lists.
+
+```c
+void driver_interface_get_candidate_face_callbacks(void (**count_faces)(int *, int *),
+                                                   void (**get_faces)(int *, int *, double *));
+```
+
 With the default exchange (`volume`) receptor cells do have a solution, but a hole
 does not, and it can become a field cell without having been a receptor cell first.
 A solver that returns `cells_with_data` through this optional call (and a TIOGA with

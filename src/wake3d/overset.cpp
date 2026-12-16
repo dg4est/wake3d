@@ -238,6 +238,8 @@ void OversetCoupler::register_and_connect(bool user_resolution) {
       SolverPlugin::DonorGradientsFn* donor = nullptr;
       solver_.face_gradient_callbacks(donor, set);
       tioga_.set_face_gradient_callbacks(donor, set);
+      solver_.candidate_face_callbacks(count, get);
+      tioga_.set_candidate_face_callbacks(count, get);
     } else if (SolverPlugin::CellsWithDataFn* data = solver_.cells_with_data()) {
       tioga_.set_cells_with_data_callback(data);
     }

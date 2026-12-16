@@ -50,6 +50,9 @@ class TiogaPlugin {
    *  high-order grid as a donor, \p set takes those at its faces (either may be
    *  null). Does nothing with a TIOGA that has no tioga_set_face_gradient_callbacks_. */
   void set_face_gradient_callbacks(DonorGradientsFn* donor, SetFaceValuesFn* set) const;
+  /** The faces that may become overset faces, searched for at once (either may be
+   *  null: none). Does nothing with a TIOGA that has no tioga_set_candidate_face_callbacks_. */
+  void set_candidate_face_callbacks(CountFacesFn* count, GetFacesFn* get) const;
   /** High-order grid that receives at its receptor cells: a cell without a
    *  current solution is filled when it becomes a field cell. Does nothing with a
    *  TIOGA that has no tioga_set_cells_with_data_callback_. */
@@ -118,6 +121,7 @@ class TiogaPlugin {
   using SearchCbFn = void(SearchFn*, IntersectFn*);
   using SetFacesFn = void(CountFacesFn*, GetFacesFn*, SetFaceValuesFn*, CellsWithDataFn*);
   using SetFaceGradientsFn = void(DonorGradientsFn*, SetFaceValuesFn*);
+  using SetCandidateFacesFn = void(CountFacesFn*, GetFacesFn*);
   using SetCellsWithDataFn = void(CellsWithDataFn*);
   using ResolutionsFn = void(double*, double*);
   using DataUpdateFn = void(double*, int*, char*);
@@ -143,6 +147,7 @@ class TiogaPlugin {
   HighOrderFn* set_highorder_ = nullptr;
   SetFacesFn* set_faces_ = nullptr;
   SetFaceGradientsFn* set_face_gradients_ = nullptr;
+  SetCandidateFacesFn* set_candidate_faces_ = nullptr;
   SetCellsWithDataFn* set_cells_with_data_ = nullptr;
   LastFillFn* last_fill_ = nullptr;
   DataUpdateFn* fill_ = nullptr;  // tioga_dataupdate_fill_

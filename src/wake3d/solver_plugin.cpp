@@ -41,6 +41,8 @@ SolverPlugin::SolverPlugin(const std::string& path) : lib_(path) {
   set_restart_replicate_ = lib_.optional<SetFlagFn>("driver_interface_set_restart_replicate");
 
   face_callbacks_ = lib_.optional<FaceCallbacksFn>("driver_interface_get_face_callbacks");
+  candidate_face_callbacks_ =
+      lib_.optional<CandidateFaceCallbacksFn>("driver_interface_get_candidate_face_callbacks");
   face_gradient_callbacks_ =
       lib_.optional<FaceGradientCallbacksFn>("driver_interface_get_face_gradient_callbacks");
   cells_with_data_ = lib_.optional<CellsWithDataCallbackFn>("driver_interface_get_cells_with_data_callback");
@@ -88,6 +90,12 @@ void SolverPlugin::face_gradient_callbacks(DonorGradientsFn*& donor, SetFaceValu
   donor = nullptr;
   set = nullptr;
   if (face_gradient_callbacks_) face_gradient_callbacks_(&donor, &set);
+}
+
+void SolverPlugin::candidate_face_callbacks(CountFacesFn*& count, GetFacesFn*& get) const {
+  count = nullptr;
+  get = nullptr;
+  if (candidate_face_callbacks_) candidate_face_callbacks_(&count, &get);
 }
 
 SolverPlugin::CellsWithDataFn* SolverPlugin::cells_with_data() const {
