@@ -47,6 +47,7 @@ class SolverPlugin {
   using FaceCallbacksFn = void(CountFacesFn**, GetFacesFn**, SetFaceValuesFn**, CellsWithDataFn**);
   using DonorGradientsFn = void(int*, double*, double*, int*, double*);
   using FaceGradientCallbacksFn = void(DonorGradientsFn**, SetFaceValuesFn**);
+  using CandidateFaceCallbacksFn = void(CountFacesFn**, GetFacesFn**);
   using CellsWithDataCallbackFn = void(CellsWithDataFn**);
   using SetSamplesFn = void(int*, int*);
   using SendSamplesFn = void(int*, int*, int*, double**);
@@ -98,6 +99,9 @@ class SolverPlugin {
   /** driver_interface_get_face_gradient_callbacks: the solver's donor gradients
    *  and where it takes those at its overset faces; null if it lacks either. */
   void face_gradient_callbacks(DonorGradientsFn*& donor, SetFaceValuesFn*& set) const;
+  /** driver_interface_get_candidate_face_callbacks: the faces that may become
+   *  overset faces; null if the solver does not list them. */
+  void candidate_face_callbacks(CountFacesFn*& count, GetFacesFn*& get) const;
   /** driver_interface_get_cells_with_data_callback: which cells have a current
    *  solution, for the exchange at receptor cells; null if the solver lacks it. */
   CellsWithDataFn* cells_with_data() const;
@@ -150,6 +154,7 @@ class SolverPlugin {
   SetFlagFn* set_restart_replicate_ = nullptr;
   FaceCallbacksFn* face_callbacks_ = nullptr;
   FaceGradientCallbacksFn* face_gradient_callbacks_ = nullptr;
+  CandidateFaceCallbacksFn* candidate_face_callbacks_ = nullptr;
   CellsWithDataCallbackFn* cells_with_data_ = nullptr;
   TurbDataFn* turb_data_ = nullptr;
   SetSamplesFn* set_samples_ = nullptr;

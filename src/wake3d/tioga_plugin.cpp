@@ -31,6 +31,7 @@ TiogaPlugin::TiogaPlugin(const std::string& path) : lib_(path) {
   last_fill_ = lib_.optional<LastFillFn>("tioga_last_fill_");
   fill_ = lib_.optional<DataUpdateFn>("tioga_dataupdate_fill_");
   set_face_gradients_ = lib_.optional<SetFaceGradientsFn>("tioga_set_face_gradient_callbacks_");
+  set_candidate_faces_ = lib_.optional<SetCandidateFacesFn>("tioga_set_candidate_face_callbacks_");
   set_p4est_ = lib_.required<VoidFn>("tioga_set_p4est_");
   set_search_cb_ = lib_.required<SearchCbFn>("tioga_set_p4est_search_callback_");
   setresolutions_ = lib_.required<ResolutionsFn>("tioga_setresolutions_");
@@ -121,6 +122,10 @@ void TiogaPlugin::set_face_gradient_callbacks(DonorGradientsFn* donor, SetFaceVa
   if (!set_face_gradients_) return;
   solver_set_gradients = set;
   set_face_gradients_(donor, set ? &set_face_gradients : nullptr);
+}
+
+void TiogaPlugin::set_candidate_face_callbacks(CountFacesFn* count, GetFacesFn* get) const {
+  if (set_candidate_faces_) set_candidate_faces_(count, get);
 }
 
 void TiogaPlugin::set_cells_with_data_callback(CellsWithDataFn* data) const {
