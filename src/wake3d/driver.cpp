@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <system_error>
+#include <vector>
 
 #include "wake3d/igbp.hpp"
 #include "wake3d/insitu_plugin.hpp"
@@ -109,6 +112,7 @@ void Driver::initialize(const std::filesystem::path& input) {
   cfg_.print_options();
 
   group_comm_ = world_.split(cfg_.group, world_.rank());
+  roots_ = world_.split(group_comm_.is_root() ? 0 : 1, world_.rank());
   off_body_group_ = (cfg_.off_body_group == cfg_.group);
   off_body_mode_ = comm_.any(off_body_group_);
   atm_group_ = (cfg_.atm_group == cfg_.group);
@@ -261,8 +265,73 @@ void Driver::output_solution(int index) {
   const double t1 = mpi::wtime();
   solver_->output_solution(index);
   const double t2 = mpi::wtime();
-  if (group_comm_.is_root()) {
+  if (group_comm_.is_root() && prints_group_lines()) {
     log::print("   Grp[%4d][%8s] OUTPUT: %f", cfg_.group, solver_->name().c_str(), t2 - t1);
+  }
+  const auto [group_max, rank] = slowest_in_group(t2 - t1);
+  report_group_times("OUTPUT", group_max, rank, 0.0, false);
+}
+
+std::pair<double, int> Driver::slowest_in_group(double seconds) const {
+  struct {
+    double seconds;
+    int rank;
+  } in{seconds, world_.rank()}, slowest{seconds, world_.rank()};
+  MPI_Reduce(&in, &slowest, 1, MPI_DOUBLE_INT, MPI_MAXLOC, 0, group_comm_.get());
+  return {slowest.seconds, slowest.rank};
+}
+
+bool Driver::prints_group_lines() const {
+  const RuntimeOptions& rt = cfg_.runtime;
+  switch (rt.group_timing) {
+    case RuntimeOptions::GroupTiming::All: return true;
+    case RuntimeOptions::GroupTiming::None: return false;
+    case RuntimeOptions::GroupTiming::List:
+      return std::find(rt.group_timing_list.begin(), rt.group_timing_list.end(), cfg_.group) !=
+             rt.group_timing_list.end();
+    case RuntimeOptions::GroupTiming::Auto: break;
+  }
+  return static_cast<int>(cfg_.groups.size()) <= kGroupTimingAuto;
+}
+
+void Driver::report_group_times(const char* label, double seconds, int slowest_rank, double wait, bool with_wait) {
+  if (!group_comm_.is_root()) return;
+  // one record per group, gathered on the world root (rank 0 of the roots)
+  struct Record {
+    double seconds, wait;
+    int group, rank;
+    char name[16];
+  };
+  Record mine{seconds, wait, cfg_.group, slowest_rank, {}};
+  std::snprintf(mine.name, sizeof(mine.name), "%s", solver_->name().c_str());
+  std::vector<Record> all(roots_.is_root() ? roots_.size() : 0);
+  MPI_Gather(&mine, sizeof(Record), MPI_BYTE, all.data(), sizeof(Record), MPI_BYTE, 0, roots_.get());
+  if (!roots_.is_root()) return;
+  std::sort(all.begin(), all.end(), [](const Record& a, const Record& b) { return a.group < b.group; });
+  // solvers in the order of their first group
+  std::vector<std::string> names;
+  for (const Record& r : all)
+    if (std::find(names.begin(), names.end(), r.name) == names.end()) names.push_back(r.name);
+  for (const std::string& name : names) {
+    const Record* slow = nullptr;
+    const Record* fast = nullptr;
+    double sum = 0, wait_sum = 0, wait_min = 0, wait_max = 0;
+    int n = 0;
+    for (const Record& r : all) {
+      if (name != r.name) continue;
+      if (!slow || r.seconds > slow->seconds) slow = &r;
+      if (!fast || r.seconds < fast->seconds) fast = &r;
+      wait_min = n ? std::min(wait_min, r.wait) : r.wait;
+      wait_max = n ? std::max(wait_max, r.wait) : r.wait;
+      sum += r.seconds;
+      wait_sum += r.wait;
+      n++;
+    }
+    std::string line = log::format("   %s %8s: %5d group%s, slowest Grp[%4d] (rank %6d) %f, fastest Grp[%4d] %f, mean %f",
+                                   label, name.c_str(), n, n == 1 ? " " : "s", slow->group, slow->rank, slow->seconds,
+                                   fast->group, fast->seconds, sum / n);
+    if (with_wait) line += log::format("   WAIT: min %f mean %f max %f", wait_min, wait_sum / n, wait_max);
+    log::print("%s", line.c_str());
   }
 }
 
@@ -394,12 +463,13 @@ void Driver::solve(bool active) {
 
   // a group's SOLVER time is its slowest rank's; its WAIT is the time from
   // that rank finishing to the slowest group finishing (the group's minimum)
-  const double group_max = group_comm_.reduce_max_to_root(wtime);
+  const auto [group_max, slowest_rank] = slowest_in_group(wtime);
   const double group_wait = -group_comm_.reduce_max_to_root(-wait);
-  if (group_comm_.is_root()) {
+  if (group_comm_.is_root() && prints_group_lines()) {
     log::print("   Grp[%4d][%8s] SOLVER: %f   WAIT: %f", cfg_.group, solver_->name().c_str(), group_max,
                group_wait);
   }
+  report_group_times("SOLVER", group_max, slowest_rank, group_wait, true);
 
   if (!cfg_.runtime.variable_ncyc) return;
   // raise ncyc while the near-body solvers take less time than the off-body

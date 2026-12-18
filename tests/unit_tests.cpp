@@ -128,6 +128,22 @@ void test_config() {
                                  "input.wake3d", 0, 5);
   CHECK(it.coupling == Config::Coupling::Iterate && it.time_samples == 2 && it.window_iterations == 1 && !it.window_repeat);
   CHECK(!c.receive_lagged && !ex.receive_lagged);
+
+  // which groups print their own timing lines
+  using GroupTiming = wake3d::RuntimeOptions::GroupTiming;
+  CHECK(c.runtime.group_timing == GroupTiming::Auto && c.runtime.group_timing_list.empty());
+  const auto timing = [&](const std::string& value) {
+    return Config::load(InputFile::parse(text + "group_timing_groups: " + value + "\n", "cfg"), "input.wake3d", 0, 5)
+        .runtime;
+  };
+  CHECK(timing("all").group_timing == GroupTiming::All);
+  CHECK(timing("none").group_timing == GroupTiming::None);
+  const auto listed = timing("0 4, 40");
+  CHECK(listed.group_timing == GroupTiming::List && listed.group_timing_list == std::vector<int>({0, 4, 40}));
+  CHECK(throws([&] { (void)timing("all 3"); }));
+  CHECK(throws([&] { (void)timing("4 none"); }));
+  CHECK(throws([&] { (void)timing("four"); }));
+  CHECK(throws([&] { (void)timing("-1"); }));
   // per group: lagged receptors (group 0 here; rank 4 is in group 1, made unsteady)
   std::string unsteady = text;
   unsteady.replace(unsteady.find("tacc1: 0"), 8, "tacc1: 1");
@@ -194,6 +210,21 @@ void test_config() {
       InputFile::parse(text + "number_buried_bases: 1\nburied_base0: 1 -2\n", "cfg"), "input.wake3d", 0, 5);
   CHECK(cm.buried_bases.size() == 1 && cm.buried_bases[0].depth == 0.0);            // (TIOGA finds the depth)
   CHECK(bad("number_buried_bases: 1\nburied_base0: 1\n"));                         // no direction
+  // the direction by name: x, y, z with an optional sign
+  const auto axis = [&](const std::string& d) {
+    return Config::load(InputFile::parse(text + "number_buried_bases: 1\nburied_base0: 1 " + d + "\n", "cfg"),
+                        "input.wake3d", 0, 5)
+        .buried_bases[0]
+        .direction;
+  };
+  CHECK(axis("-y") == -2 && axis("y") == 2 && axis("+y") == 2 && axis("-x") == -1 && axis("+x") == 1);
+  CHECK(axis("Y") == 2 && axis("2") == 2 && axis("-1") == -1);
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 -z\n"));                     // no z in 2D
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 -3\n"));                     // no axis 3 in 2D
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 0\n"));
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 down\n"));
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 --z\n"));
+  CHECK(bad("number_buried_bases: 1\nburied_base0: 1 -zz\n"));
   CHECK(bad("number_buried_bases: 1\nburied_base0: 1 -2 deep\n"));                 // not a number
   CHECK(bad("number_buried_bases: 1\nburied_base0: 1 -2 0.5 2\n"));                // too many values
   CHECK(bad("number_buried_bases: 1\nburied_base0: 2 -2 0.5\n"));                  // no group 2

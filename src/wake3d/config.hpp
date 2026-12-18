@@ -40,7 +40,14 @@ struct RuntimeOptions {
   int ncyc = 25;                ///< near-body sub-iterations per step
   bool variable_ncyc = false;   ///< raise ncyc while the near-body is faster than the off-body
   int overset_verbose = 0;      ///< overset_mask bits
+  /** group_timing_groups: which groups print their own timing lines (the
+   *  per-solver summary lines are always printed). Default: every group while
+   *  there are at most kGroupTimingAuto groups, none above. */
+  enum class GroupTiming { Auto, All, None, List };
+  GroupTiming group_timing = GroupTiming::Auto;
+  std::vector<int> group_timing_list;  ///< the groups, for GroupTiming::List
 };
+inline constexpr int kGroupTimingAuto = 16;
 
 /** A sliding interface between two bodies, each named by its group, its body
  *  tag in that group's solver and the solver's id of the sliding boundary. */

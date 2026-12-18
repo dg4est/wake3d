@@ -60,6 +60,13 @@ Changes from the C driver:
 * The driver's exchanges between near-body and off-body ranks (IGBP gathers,
   p4est point search) only involve the ranks whose grids overlap, and the
   input file is no longer read or checked by every rank.
+* Solver and output times: after the per-group lines (`Grp[g][solver] SOLVER:
+  ... WAIT: ...`), one line per solver over all its groups gives the slowest
+  group with its slowest rank, the fastest group and the mean, and the range of
+  WAIT times. `group_timing_groups:` chooses which groups also print their own
+  lines: `all`, `none`, or a list of groups (`group_timing_groups: 0 4 40`).
+  Without the key every group prints while there are at most 16 groups, and
+  none above, so a large farm's log stays readable.
 
 ### Abutting meshes (composite bodies)
 
@@ -97,10 +104,12 @@ closed there:
 
 ```
 number_buried_bases: 1           # default 0: none
-buried_base0: 5 -3               # <group> <direction> [<depth>]
+buried_base0: 5 -z               # <group> <direction> [<depth>]
 ```
 
-`direction` is the coordinate axis into the ground (-3: down in z). TIOGA finds
+`direction` is the coordinate axis into the ground: `-z` (or `-3`) is down in
+z. It is `x`, `y` or `z` with an optional sign (`+z` and `z` are the same), or
+the axis number -3..3 (not 0). TIOGA finds
 how deep the body's wall goes and prints it. The whole open edge of the wall
 must be below the ground, by a cell or two at least; the run stops with an error
 if it is not. The edge may be uneven. With `depth`, the last `depth` of the wall
