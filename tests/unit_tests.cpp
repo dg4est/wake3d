@@ -129,6 +129,22 @@ void test_config() {
   CHECK(it.coupling == Config::Coupling::Iterate && it.time_samples == 2 && it.window_iterations == 1 && !it.window_repeat);
   CHECK(!c.receive_lagged && !ex.receive_lagged);
 
+  // group names
+  CHECK(c.groups[0].name.empty() && c.groups[1].name.empty());
+  const auto named = [&](const std::string& group0) {
+    std::string t = text;
+    t.replace(t.find("group0: 1 2\n"), 12, "group0: " + group0 + "\n");
+    return Config::load(InputFile::parse(t, "cfg"), "input.wake3d", 0, 5);
+  };
+  CHECK(named("1 2 \"turbine 1, blade 1\"").groups[0].name == "turbine 1, blade 1");
+  CHECK(named("1, 2, \"turbine 1, blade 1\"").groups[0].name == "turbine 1, blade 1");
+  CHECK(named("1 2 tower 3").groups[0].name == "tower 3");
+  CHECK(named("1 2 \"tower\"   # comment").groups[0].name == "tower");
+  CHECK(named("1 2 \"tower\"").groups[0].nprocs == 2);
+  CHECK(throws([&] { (void)named("1 2 \"tower"); }));
+  CHECK(throws([&] { (void)named("1 2 to\"wer"); }));
+  CHECK(throws([&] { (void)named("1 \"tower\""); }));
+
   // which groups print their own timing lines
   using GroupTiming = wake3d::RuntimeOptions::GroupTiming;
   CHECK(c.runtime.group_timing == GroupTiming::Auto && c.runtime.group_timing_list.empty());

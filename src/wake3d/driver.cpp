@@ -213,8 +213,8 @@ void Driver::initialize(const std::filesystem::path& input) {
   s.time_samples = cfg_.coupling == Config::Coupling::Lagged ? 1 : cfg_.time_samples;
   s.receive_lagged = cfg_.receive_lagged;
   if (cfg_.receive_lagged && group_comm_.is_root()) {
-    log::print("   Grp[%4d][%8s] overset_coupling%d: lagged (its receptors keep the values at the start of a step)",
-               cfg_.group, solver_->name().c_str(), cfg_.group);
+    log::print("   Grp[%4d][%8s] overset_coupling%d: lagged (its receptors keep the values at the start of a step)%s",
+               cfg_.group, solver_->name().c_str(), cfg_.group, group_label(cfg_.group, "   ").c_str());
   }
   s.group = cfg_.group;
   s.sliding = cfg_.sliding;
@@ -265,9 +265,6 @@ void Driver::output_solution(int index) {
   const double t1 = mpi::wtime();
   solver_->output_solution(index);
   const double t2 = mpi::wtime();
-  if (group_comm_.is_root() && prints_group_lines()) {
-    log::print("   Grp[%4d][%8s] OUTPUT: %f", cfg_.group, solver_->name().c_str(), t2 - t1);
-  }
   const auto [group_max, rank] = slowest_in_group(t2 - t1);
   report_group_times("OUTPUT", group_max, rank, 0.0, false);
 }
@@ -281,13 +278,18 @@ std::pair<double, int> Driver::slowest_in_group(double seconds) const {
   return {slowest.seconds, slowest.rank};
 }
 
-bool Driver::prints_group_lines() const {
+std::string Driver::group_label(int group, const char* lead) const {
+  const std::string& name = cfg_.groups.at(group).name;
+  return name.empty() ? std::string() : log::format("%s\"%s\"", lead, name.c_str());
+}
+
+bool Driver::prints_group_lines(int group) const {
   const RuntimeOptions& rt = cfg_.runtime;
   switch (rt.group_timing) {
     case RuntimeOptions::GroupTiming::All: return true;
     case RuntimeOptions::GroupTiming::None: return false;
     case RuntimeOptions::GroupTiming::List:
-      return std::find(rt.group_timing_list.begin(), rt.group_timing_list.end(), cfg_.group) !=
+      return std::find(rt.group_timing_list.begin(), rt.group_timing_list.end(), group) !=
              rt.group_timing_list.end();
     case RuntimeOptions::GroupTiming::Auto: break;
   }
@@ -296,7 +298,8 @@ bool Driver::prints_group_lines() const {
 
 void Driver::report_group_times(const char* label, double seconds, int slowest_rank, double wait, bool with_wait) {
   if (!group_comm_.is_root()) return;
-  // one record per group, gathered on the world root (rank 0 of the roots)
+  // one record per group, gathered on the world root (rank 0 of the roots),
+  // which prints every line: lines of different ranks would interleave
   struct Record {
     double seconds, wait;
     int group, rank;
@@ -308,6 +311,16 @@ void Driver::report_group_times(const char* label, double seconds, int slowest_r
   MPI_Gather(&mine, sizeof(Record), MPI_BYTE, all.data(), sizeof(Record), MPI_BYTE, 0, roots_.get());
   if (!roots_.is_root()) return;
   std::sort(all.begin(), all.end(), [](const Record& a, const Record& b) { return a.group < b.group; });
+  // the groups' own lines (group_timing_groups), in group order
+  for (const Record& r : all) {
+    if (!prints_group_lines(r.group)) continue;
+    const std::string named = group_label(r.group, "   ");
+    if (with_wait) {
+      log::print("   Grp[%4d][%8s] %s: %f   WAIT: %f%s", r.group, r.name, label, r.seconds, r.wait, named.c_str());
+    } else {
+      log::print("   Grp[%4d][%8s] %s: %f%s", r.group, r.name, label, r.seconds, named.c_str());
+    }
+  }
   // solvers in the order of their first group
   std::vector<std::string> names;
   for (const Record& r : all)
@@ -327,9 +340,10 @@ void Driver::report_group_times(const char* label, double seconds, int slowest_r
       wait_sum += r.wait;
       n++;
     }
-    std::string line = log::format("   %s %8s: %5d group%s, slowest Grp[%4d] (rank %6d) %f, fastest Grp[%4d] %f, mean %f",
-                                   label, name.c_str(), n, n == 1 ? " " : "s", slow->group, slow->rank, slow->seconds,
-                                   fast->group, fast->seconds, sum / n);
+    std::string line = log::format("   %s %8s: %5d group%s, slowest Grp[%4d]%s (rank %6d) %f, fastest Grp[%4d]%s %f, mean %f",
+                                   label, name.c_str(), n, n == 1 ? " " : "s", slow->group,
+                                   group_label(slow->group, " ").c_str(), slow->rank, slow->seconds, fast->group,
+                                   group_label(fast->group, " ").c_str(), fast->seconds, sum / n);
     if (with_wait) line += log::format("   WAIT: min %f mean %f max %f", wait_min, wait_sum / n, wait_max);
     log::print("%s", line.c_str());
   }
@@ -465,10 +479,6 @@ void Driver::solve(bool active) {
   // that rank finishing to the slowest group finishing (the group's minimum)
   const auto [group_max, slowest_rank] = slowest_in_group(wtime);
   const double group_wait = -group_comm_.reduce_max_to_root(-wait);
-  if (group_comm_.is_root() && prints_group_lines()) {
-    log::print("   Grp[%4d][%8s] SOLVER: %f   WAIT: %f", cfg_.group, solver_->name().c_str(), group_max,
-               group_wait);
-  }
   report_group_times("SOLVER", group_max, slowest_rank, group_wait, true);
 
   if (!cfg_.runtime.variable_ncyc) return;

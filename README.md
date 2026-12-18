@@ -60,6 +60,10 @@ Changes from the C driver:
 * The driver's exchanges between near-body and off-body ranks (IGBP gathers,
   p4est point search) only involve the ranks whose grids overlap, and the
   input file is no longer read or checked by every rank.
+* `group<g>: <solver> <ranks> [name]`: an optional name after the two numbers,
+  in double quotes or not (`group0: 0 108 "turbine 1, blade 1"`), is shown with
+  the group's timing lines and in the timing summary. It may contain commas and
+  spaces, but not `#` (the start of a comment) or a double quote.
 * Solver and output times: after the per-group lines (`Grp[g][solver] SOLVER:
   ... WAIT: ...`), one line per solver over all its groups gives the slowest
   group with its slowest rank, the fastest group and the mean, and the range of
