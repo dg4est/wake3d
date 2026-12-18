@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <system_error>
 
 #include "wake3d/igbp.hpp"
@@ -311,8 +312,19 @@ void Driver::regrid(bool efficient) {
   } else {
     const auto xyz = overset_->coordinates();
     if (efficient) {
-      overset_->search().build_maps(xyz);
+      overset_->search().build_maps(xyz, overset_->cell_boxes());
+      const double t0 = MPI_Wtime();
       igbp_->gather_overlapping(xyz, overset_->search());
+      if (std::getenv("WAKE3D_PROFILE_IGBP")) {
+        // slowest rank of each part of the IGBP phase
+        const auto& p = overset_->search().profile();
+        double mine[6] = {p[0], p[1], p[2], MPI_Wtime() - t0, p[3], static_cast<double>(igbp_->count())};
+        double most[6];
+        MPI_Allreduce(mine, most, 6, MPI_DOUBLE, MPI_MAX, comm_.get());
+        log::info(" [wake3d] IGBP parts, slowest rank: boxes %f, intersection %f (at most %.0f boxes), "
+                  "discovery %f, gather %f (at most %.0f points)",
+                  most[0], most[1], most[4], most[2], most[3], most[5]);
+      }
     } else {
       igbp_->gather_all(xyz);
     }

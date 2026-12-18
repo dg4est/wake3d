@@ -11,6 +11,7 @@
  */
 #pragma once
 
+#include <array>
 #include <span>
 #include <vector>
 
@@ -31,9 +32,14 @@ class P4estSearch {
   P4estSearch& operator=(const P4estSearch&) = delete;
 
   /** Rebuilds the overlap maps from this rank's points (dim per point; only
-   *  near-body ranks' points count). Collective. */
-  void build_maps(std::span<const double> points);
+   *  near-body ranks' points count). \p cell_boxes: the boxes of this rank's
+   *  cells (lo(dim), hi(dim) per cell); an off-body rank then asks its solver only
+   *  about the near-body boxes that reach one of them. Collective. */
+  void build_maps(std::span<const double> points, std::span<const double> cell_boxes = {});
   bool built() const { return built_; }
+  /** Of the last build_maps: seconds for the boxes, the solver's intersection test and the
+   *  source discovery, then the boxes the solver tested. */
+  const std::array<double, 4>& profile() const { return profile_; }
   /** Near-body ranks whose points overlap this rank's octree part. */
   const std::vector<int>& recv_ranks() const { return recv_; }
   /** Off-body ranks this rank's points overlap. */
@@ -53,6 +59,7 @@ class P4estSearch {
   int dim_;
   bool off_body_;
   bool built_ = false;
+  std::array<double, 4> profile_{};
   std::vector<int> recv_;
   std::vector<int> send_;
   std::vector<unsigned char> overlap_;  ///< per rank: recv or send neighbor
