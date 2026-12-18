@@ -43,11 +43,12 @@ class Driver {
   void spin_test();
   void time_step();
   void solve(bool active = true);  ///< one update of this rank's solver (if active), with the timings
-  /** Per solver, over its groups (on the world root): the slowest group with its
-   *  slowest rank, the fastest group and the mean, and the WAIT range if with_wait.
-   *  Call on every rank; seconds and slowest_rank: the group's, on its root. */
+  /** On the world root, in group order: the lines of the groups chosen by
+   *  group_timing_groups, then per solver over its groups the slowest group with
+   *  its slowest rank, the fastest group and the mean, and the WAIT range if
+   *  with_wait. Call on every rank; seconds and slowest_rank: the group's, on its root. */
   void report_group_times(const char* label, double seconds, int slowest_rank, double wait, bool with_wait);
-  bool prints_group_lines() const;  ///< this group prints its own timing lines (group_timing_groups)
+  bool prints_group_lines(int group) const;  ///< the group's own timing lines are printed (group_timing_groups)
   /** The slowest rank of this group (world rank) and its time, on the group's root. */
   std::pair<double, int> slowest_in_group(double seconds) const;
   void time_step_nearbody_move();
