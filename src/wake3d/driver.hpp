@@ -48,7 +48,9 @@ class Driver {
    *  its slowest rank, the fastest group and the mean, and the WAIT range if
    *  with_wait. Call on every rank; seconds and slowest_rank: the group's, on its root. */
   void report_group_times(const char* label, double seconds, int slowest_rank, double wait, bool with_wait);
-  bool prints_group_lines(int group) const;  ///< the group's own timing lines are printed (group_timing_groups)
+  bool prints_group_lines(int group) const;
+  /** The group's name from its group<g> line in double quotes, after lead; empty if it has none. */
+  std::string group_label(int group, const char* lead) const;  ///< the group's own timing lines are printed (group_timing_groups)
   /** The slowest rank of this group (world rank) and its time, on the group's root. */
   std::pair<double, int> slowest_in_group(double seconds) const;
   void time_step_nearbody_move();

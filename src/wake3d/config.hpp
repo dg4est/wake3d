@@ -67,6 +67,7 @@ struct SlidingInterfaceSpec {
 struct GroupSpec {
   int solver_id = 0;
   int nprocs = 0;
+  std::string name;  ///< optional, for the log: group<g>: <solver> <ranks> "turbine 1, blade 1"
 };
 
 /** Default donor search tolerance of a composite body. (The C driver's 1e-6 is too

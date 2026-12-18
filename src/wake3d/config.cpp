@@ -115,6 +115,30 @@ std::vector<CompositeSpec> read_composites(const InputFile& in, int ngroups) {
   return out;
 }
 
+/** group<g>: <solver> <ranks> [name]: the name is the rest of the line after the
+ *  two numbers, in double quotes or not ("turbine 1, blade 1"); empty if none. */
+std::string group_name(const std::string& value, int g) {
+  // skip the two numbers (separated by spaces or commas)
+  std::size_t at = 0;
+  for (int field = 0; field < 2; ++field) {
+    at = value.find_first_not_of(" \t,", at);
+    at = at == std::string::npos ? value.size() : value.find_first_of(" \t,", at);
+    if (at == std::string::npos) at = value.size();
+  }
+  at = value.find_first_not_of(" \t,", at);
+  if (at == std::string::npos) return {};
+  std::string name = value.substr(at);
+  name.erase(name.find_last_not_of(" \t") + 1);
+  if (name.front() == '"') {
+    if (name.size() < 2 || name.back() != '"')
+      throw Error(log::format("group%d: the name %s has no closing double quote", g, name.c_str()), true);
+    name = name.substr(1, name.size() - 2);
+  }
+  if (name.find('"') != std::string::npos)
+    throw Error(log::format("group%d: a double quote inside the name: %s", g, name.c_str()), true);
+  return name;
+}
+
 /** A buried base's direction: an axis number (-3..3, not 0) or x, y, z with an
  *  optional sign (-z: down in z, the same as -3). 0 if it is neither. */
 int parse_axis(const std::string& word) {
@@ -328,7 +352,7 @@ Config Config::load(const InputFile& in, const std::filesystem::path& path, int 
   for (int g = 0; g < ngroups; ++g) {
     const auto v = in.get_ints(key("group", g), 2);
     if (!v) throw Error(log::format("mandatory keyword 'group%d:' not found", g), true);
-    GroupSpec spec{(*v)[0], (*v)[1]};
+    GroupSpec spec{(*v)[0], (*v)[1], group_name(*in.get_string(key("group", g)), g)};
     if (spec.solver_id < 0 || spec.solver_id >= nsolvers) {
       throw Error(log::format("group%d: solver id %d is not in 0..%d", g, spec.solver_id, nsolvers - 1),
                   true);
