@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <utility>
 
 #include "wake3d/config.hpp"
 #include "wake3d/mpi.hpp"
@@ -42,6 +43,13 @@ class Driver {
   void spin_test();
   void time_step();
   void solve(bool active = true);  ///< one update of this rank's solver (if active), with the timings
+  /** Per solver, over its groups (on the world root): the slowest group with its
+   *  slowest rank, the fastest group and the mean, and the WAIT range if with_wait.
+   *  Call on every rank; seconds and slowest_rank: the group's, on its root. */
+  void report_group_times(const char* label, double seconds, int slowest_rank, double wait, bool with_wait);
+  bool prints_group_lines() const;  ///< this group prints its own timing lines (group_timing_groups)
+  /** The slowest rank of this group (world rank) and its time, on the group's root. */
+  std::pair<double, int> slowest_in_group(double seconds) const;
   void time_step_nearbody_move();
   void check_input_file();
   void output_solution(int index);
@@ -54,6 +62,7 @@ class Driver {
   mpi::Comm world_;  ///< MPI_COMM_WORLD (handed to TIOGA)
   mpi::Comm comm_;   ///< a duplicate of world for the driver's own messages
   mpi::Comm group_comm_;
+  mpi::Comm roots_;  ///< the groups' root ranks (color 0; the other ranks: color 1, unused)
   Config cfg_;
   std::filesystem::file_time_type input_mtime_{};
 

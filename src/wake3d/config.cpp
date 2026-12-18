@@ -1,6 +1,7 @@
 #include "wake3d/config.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <sstream>
 
@@ -63,7 +64,7 @@ void mark_known_keys(const InputFile& in, int ngroups, int nsolvers, int ncompos
       "overset_stat_output", "overset_stat_holemap", "overset_time_register",
       "overset_time_profile", "overset_time_conn", "overset_time_connhigh", "overset_time_update",
       "number_composite_bodies", "number_buried_bases", "overset_exchange",
-      "overset_coupling", "overset_time_samples", "overset_window_iterations"};
+      "overset_coupling", "overset_time_samples", "overset_window_iterations", "group_timing_groups"};
   for (const char* k : scalar) (void)in.has(k), (void)in.get_string(k);
   for (int g = 0; g < ngroups; ++g) {
     for (const char* stem : {"group", "translation", "receptor_only", "tacc", "restart_replicate_transform",
@@ -114,6 +115,23 @@ std::vector<CompositeSpec> read_composites(const InputFile& in, int ngroups) {
   return out;
 }
 
+/** A buried base's direction: an axis number (-3..3, not 0) or x, y, z with an
+ *  optional sign (-z: down in z, the same as -3). 0 if it is neither. */
+int parse_axis(const std::string& word) {
+  std::string w = word;
+  int sign = 1;
+  if (!w.empty() && (w[0] == '+' || w[0] == '-')) {
+    sign = w[0] == '-' ? -1 : 1;
+    w.erase(0, 1);
+  }
+  if (w.size() == 1 && std::string("xyzXYZ").find(w[0]) != std::string::npos)
+    return sign * (1 + static_cast<int>(std::string("xyz").find(static_cast<char>(std::tolower(w[0])))));
+  char* end = nullptr;
+  const long v = std::strtol(word.c_str(), &end, 10);
+  if (word.empty() || *end != '\0') return 0;
+  return static_cast<int>(v);
+}
+
 /** buried_base{#}: <group> <direction> [<depth>]. */
 std::vector<BuriedBaseSpec> read_buried_bases(const InputFile& in, int ngroups, int dim,
                                               const std::vector<CompositeSpec>& composites) {
@@ -126,8 +144,15 @@ std::vector<BuriedBaseSpec> read_buried_bases(const InputFile& in, int ngroups, 
     if (!text) throw Error(log::format("mandatory keyword '%s:' not found (number_buried_bases: %d)", k.c_str(), n), true);
     BuriedBaseSpec spec;
     std::istringstream is(*text);
-    std::string rest;
-    bool ok = static_cast<bool>(is >> spec.group >> spec.direction);
+    std::string rest, direction;
+    bool ok = static_cast<bool>(is >> spec.group >> direction);
+    if (ok) {
+      spec.direction = parse_axis(direction);
+      if (spec.direction == 0)
+        throw Error(log::format("%s: direction '%s' is not an axis (x, y, z with an optional sign, or -%d..%d, not 0)",
+                                k.c_str(), direction.c_str(), dim, dim),
+                    true);
+    }
     const bool given = ok && !(is >> std::ws).eof();
     if (given) ok = static_cast<bool>(is >> spec.depth) && !(is >> rest);
     if (!ok) throw Error(log::format("%s: expected <group> <direction> [<depth>]: '%s'", k.c_str(), text->c_str()), true);
@@ -135,7 +160,7 @@ std::vector<BuriedBaseSpec> read_buried_bases(const InputFile& in, int ngroups, 
       throw Error(log::format("%s: group %d is not in 0..%d", k.c_str(), spec.group, ngroups - 1), true);
     }
     if (spec.direction == 0 || std::abs(spec.direction) > dim) {
-      throw Error(log::format("%s: direction %d is not an axis (-%d..%d, not 0)", k.c_str(), spec.direction, dim, dim), true);
+      throw Error(log::format("%s: direction '%s' is not an axis of a %dD case", k.c_str(), direction.c_str(), dim), true);
     }
     if (given && !(spec.depth > 0.0)) throw Error(log::format("%s: the depth must be positive: %g", k.c_str(), spec.depth), true);
     for (const BuriedBaseSpec& other : out) {
@@ -176,6 +201,35 @@ void sanitize_reload(RuntimeOptions& rt) {
   if (rt.number_time_steps <= 0) rt.number_time_steps = kNever;
 }
 
+/** group_timing_groups: all | none | <group> <group> ... (spaces or commas) */
+void read_group_timing(const InputFile& in, RuntimeOptions& rt) {
+  const auto text = in.get_string("group_timing_groups");
+  rt.group_timing = RuntimeOptions::GroupTiming::Auto;
+  rt.group_timing_list.clear();
+  if (!text) return;
+  std::string value = *text;
+  std::replace(value.begin(), value.end(), ',', ' ');
+  std::istringstream ss(value);
+  std::string word;
+  while (ss >> word) {
+    if (word == "all" || word == "none") {
+      if (!rt.group_timing_list.empty() || rt.group_timing != RuntimeOptions::GroupTiming::Auto)
+        throw Error(log::format("group_timing_groups: '%s' must be the only value, got '%s'", word.c_str(),
+                                text->c_str()),
+                    true);
+      rt.group_timing = word == "all" ? RuntimeOptions::GroupTiming::All : RuntimeOptions::GroupTiming::None;
+      continue;
+    }
+    char* end = nullptr;
+    const long g = std::strtol(word.c_str(), &end, 10);
+    if (word.empty() || *end != '\0' || g < 0 || rt.group_timing != RuntimeOptions::GroupTiming::Auto)
+      throw Error(log::format("group_timing_groups: expected 'all', 'none' or group numbers, got '%s'", text->c_str()),
+                  true);
+    rt.group_timing_list.push_back(static_cast<int>(g));
+  }
+  if (!rt.group_timing_list.empty()) rt.group_timing = RuntimeOptions::GroupTiming::List;
+}
+
 void read_runtime(const InputFile& in, RuntimeOptions& rt) {
   rt.regrid_interval = in.get_int_or("regrid_interval", rt.regrid_interval);
   rt.plot_interval = in.get_int_or("plot_interval", rt.plot_interval);
@@ -183,6 +237,7 @@ void read_runtime(const InputFile& in, RuntimeOptions& rt) {
   rt.ncyc = in.get_int_or("ncyc", rt.ncyc);
   rt.variable_ncyc = in.get_int_or("variable_ncyc_flag", rt.variable_ncyc ? 1 : 0) != 0;
   rt.overset_verbose = read_overset_verbose(in);
+  read_group_timing(in, rt);
 }
 
 }  // namespace
@@ -385,6 +440,19 @@ void Config::print_options() const {
   log::info(" regrid_surface: %d", regrid_surface ? 1 : 0);
   log::info(" variable_ncyc_flag: %d", runtime.variable_ncyc ? 1 : 0);
   log::info(" overset_verbose_flag: %d", runtime.overset_verbose);
+  switch (runtime.group_timing) {
+    case RuntimeOptions::GroupTiming::Auto:
+      log::info(" group_timing_groups: all up to %d groups, none above", kGroupTimingAuto);
+      break;
+    case RuntimeOptions::GroupTiming::All: log::info(" group_timing_groups: all"); break;
+    case RuntimeOptions::GroupTiming::None: log::info(" group_timing_groups: none"); break;
+    case RuntimeOptions::GroupTiming::List: {
+      std::string list;
+      for (int g : runtime.group_timing_list) list += log::format(" %d", g);
+      log::info(" group_timing_groups:%s", list.c_str());
+      break;
+    }
+  }
   for (std::size_t i = 0; i < sliding.size(); ++i) {
     const SlidingInterfaceSpec& s = sliding[i];
     log::info(" sliding%zu: %s, %d layer(s), master side %d: (group %d, body %d, boundary %d) | (group %d, body %d, "
