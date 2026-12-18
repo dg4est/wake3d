@@ -27,10 +27,12 @@ bool P4estSearch::overlaps(int rank) const {
   return !built_ || overlap_[static_cast<std::size_t>(rank)] != 0;
 }
 
-void P4estSearch::build_maps(std::span<const double> points) {
+void P4estSearch::build_maps(std::span<const double> points, std::span<const double> cell_boxes) {
   const int d = dim_;
   const std::size_t npts = points.size() / static_cast<std::size_t>(d);
   const bool has_box = !off_body_ && npts > 0;
+  double t0 = MPI_Wtime();
+  profile_ = {};
 
   const auto flags = comm_.allgather<int>(has_box ? 1 : 0);
   std::vector<int> owners;
@@ -70,11 +72,82 @@ void P4estSearch::build_maps(std::span<const double> points) {
     }
   }
   std::vector<int> hit(static_cast<std::size_t>(nbox), 0);
-  solver_.bounding_box_intersection(nbox, lo.data(), hi.data(), hit.data());
+  profile_[0] = MPI_Wtime() - t0;
+  t0 = MPI_Wtime();
+  profile_[3] = nbox;
+  const std::size_t ncell = cell_boxes.size() / static_cast<std::size_t>(2 * d);
+  if (off_body_ && ncell > 0) {
+    // The solver tests every box against every local tree: its time grows with
+    // the number of near-body ranks. Only a box that reaches the box of one of
+    // this rank's cells can hit: a coarse grid over the rank marks where its cells
+    // are (a little wider: the solver's test may have a tolerance).
+    constexpr int G = 32;
+    double mlo[3] = {0, 0, 0}, mhi[3] = {0, 0, 0}, h[3] = {1, 1, 1};
+    for (int j = 0; j < d; ++j) {
+      mlo[j] = cell_boxes[static_cast<std::size_t>(j)];
+      mhi[j] = cell_boxes[static_cast<std::size_t>(d + j)];
+    }
+    for (std::size_t c = 0; c < ncell; ++c)
+      for (int j = 0; j < d; ++j) {
+        mlo[j] = std::min(mlo[j], cell_boxes[2 * d * c + static_cast<std::size_t>(j)]);
+        mhi[j] = std::max(mhi[j], cell_boxes[2 * d * c + static_cast<std::size_t>(d + j)]);
+      }
+    double widest = 0;
+    for (int j = 0; j < d; ++j) widest = std::max(widest, mhi[j] - mlo[j]);
+    const double pad = 1.0e-6 * widest;
+    for (int j = 0; j < d; ++j) {
+      mlo[j] -= pad;
+      mhi[j] += pad;
+      h[j] = std::max((mhi[j] - mlo[j]) / G, 1.0e-300);
+    }
+    // grid cells from lo to hi, clipped; false if the range misses the grid
+    const auto range = [&](const double* lo_, const double* hi_, int* a, int* b) {
+      for (int j = 0; j < 3; ++j) a[j] = b[j] = 0;
+      for (int j = 0; j < d; ++j) {
+        if (lo_[j] - pad > mhi[j] || hi_[j] + pad < mlo[j]) return false;
+        a[j] = std::clamp(static_cast<int>((lo_[j] - pad - mlo[j]) / h[j]), 0, G - 1);
+        b[j] = std::clamp(static_cast<int>((hi_[j] + pad - mlo[j]) / h[j]), 0, G - 1);
+      }
+      return true;
+    };
+    std::vector<char> filled(static_cast<std::size_t>(G) * G * (d == 3 ? G : 1), 0);
+    int a[3], b[3];
+    for (std::size_t c = 0; c < ncell; ++c) {
+      if (!range(&cell_boxes[2 * d * c], &cell_boxes[2 * d * c + static_cast<std::size_t>(d)], a, b)) continue;
+      for (int k = a[2]; k <= b[2]; ++k)
+        for (int j = a[1]; j <= b[1]; ++j)
+          for (int i = a[0]; i <= b[0]; ++i) filled[(static_cast<std::size_t>(k) * G + j) * G + i] = 1;
+    }
+    std::vector<int> near;
+    std::vector<double> near_lo, near_hi;
+    for (int bx = 0; bx < nbox; ++bx) {
+      if (!range(&lo[static_cast<std::size_t>(bx * d)], &hi[static_cast<std::size_t>(bx * d)], a, b)) continue;
+      bool reach = false;
+      for (int k = a[2]; k <= b[2] && !reach; ++k)
+        for (int j = a[1]; j <= b[1] && !reach; ++j)
+          for (int i = a[0]; i <= b[0] && !reach; ++i)
+            reach = filled[(static_cast<std::size_t>(k) * G + j) * G + i] != 0;
+      if (!reach) continue;
+      near.push_back(bx);
+      near_lo.insert(near_lo.end(), lo.begin() + bx * d, lo.begin() + (bx + 1) * d);
+      near_hi.insert(near_hi.end(), hi.begin() + bx * d, hi.begin() + (bx + 1) * d);
+    }
+    profile_[3] = static_cast<double>(near.size());
+    std::vector<int> near_hit(near.size(), 0);
+    if (!near.empty())
+      solver_.bounding_box_intersection(static_cast<int>(near.size()), near_lo.data(), near_hi.data(),
+                                        near_hit.data());
+    for (std::size_t i = 0; i < near.size(); ++i) hit[static_cast<std::size_t>(near[i])] = near_hit[i];
+  } else {
+    solver_.bounding_box_intersection(nbox, lo.data(), hi.data(), hit.data());
+  }
 
+  profile_[1] = MPI_Wtime() - t0;
+  t0 = MPI_Wtime();
   for (int b = 0; b < nbox; ++b)
     if (hit[static_cast<std::size_t>(b)]) recv_.push_back(owners[static_cast<std::size_t>(b)]);
   send_ = mpi::discover_sources(comm_, recv_, kTagDiscover);
+  profile_[2] = MPI_Wtime() - t0;
 
   for (int r : recv_) overlap_[static_cast<std::size_t>(r)] = 1;
   for (int r : send_) overlap_[static_cast<std::size_t>(r)] = 1;

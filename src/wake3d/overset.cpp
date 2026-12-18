@@ -41,6 +41,32 @@ void OversetCoupler::update_coordinates() {
     for (std::size_t j = 0; j < d; ++j) xyz_[d * i + j] = mesh_.xgeom[d * i + j] + s_.translation[j];
 }
 
+std::vector<double> OversetCoupler::cell_boxes() const {
+  // off-body ranks only: lo(dim), hi(dim) of every cell
+  std::vector<double> boxes;
+  if (!s_.off_body_group) return boxes;
+  const std::size_t d = static_cast<std::size_t>(s_.dim);
+  static constexpr CellType types[6] = {CellType::Tri, CellType::Quad, CellType::Tet,
+                                        CellType::Pyramid, CellType::Prism, CellType::Hex};
+  for (CellType type : types) {
+    const CellBlock& blk = mesh_.block(type);
+    const int nv = nodes_per_cell(type);
+    for (int c = 0; c < blk.count; ++c) {
+      const int* v = blk.conn + nv * c;
+      const std::size_t at = boxes.size();
+      boxes.insert(boxes.end(), 2 * d, 0.0);
+      for (int k = 0; k < nv; ++k) {
+        const double* x = &xyz_[d * static_cast<std::size_t>(v[k] - 1)];
+        for (std::size_t j = 0; j < d; ++j) {
+          boxes[at + j] = k ? std::min(boxes[at + j], x[j]) : x[j];
+          boxes[at + d + j] = k ? std::max(boxes[at + d + j], x[j]) : x[j];
+        }
+      }
+    }
+  }
+  return boxes;
+}
+
 void OversetCoupler::amr_bounding_box(std::array<double, 3>& lo, std::array<double, 3>& hi,
                                       double& dx) const {
   std::array<double, 3> llo{1e15, 1e15, 1e15}, lhi{-1e15, -1e15, -1e15};
@@ -247,7 +273,7 @@ void OversetCoupler::register_and_connect(bool user_resolution) {
 
   if (!user_resolution) {
     if (s_.off_body_group) tioga_.set_p4est();
-    search_->build_maps(xyz_);
+    search_->build_maps(xyz_, cell_boxes());
     search_->install(tioga_);
   }
 

@@ -70,6 +70,8 @@ class OversetCoupler {
 
   const MeshView& mesh() const { return mesh_; }
   std::span<const double> coordinates() const { return xyz_; }
+  /** Off-body ranks: the box of every cell, lo(dim) then hi(dim); else empty. */
+  std::vector<double> cell_boxes() const;
   P4estSearch& search() { return *search_; }
   const OversetSettings& settings() const { return s_; }
 
